@@ -1,0 +1,2605 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>pchess — Proposta de identidade visual</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-room: #1d1c1a;
+      --bg-panel: #272522;
+      --bg-well: #171614;
+      --bg-elevated: #302d29;
+      --accent-green: #81b64c;
+      --accent-green-soft: rgba(129, 182, 76, 0.14);
+      --accent-emerald: #26784d;
+      --cream: #ebecd0;
+      --ink: #f2f1e8;
+      --ink-muted: #aba79c;
+      --ink-subtle: #7e7a70;
+      --amber: #e5a00d;
+      --crimson: #d9483b;
+      --line: rgba(235, 236, 208, 0.11);
+      --line-strong: rgba(235, 236, 208, 0.2);
+      --light-paper: #f5f4ec;
+      --light-paper-line: rgba(29, 28, 26, 0.12);
+      --light-ink: #1d1c1a;
+      --font-sans: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --container: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    body {
+      margin: 0;
+      background-color: var(--bg-room);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent-green);
+      outline-offset: 3px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: var(--container);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top navigation */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(29, 28, 26, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 62px;
+    }
+
+    .topbar-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+
+    .topbar-brand svg {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .topbar-nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--ink-muted);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .topbar-nav::-webkit-scrollbar {
+      display: none;
+    }
+
+    .topbar-nav a {
+      white-space: nowrap;
+      padding: 6px 0;
+      transition: color 0.15s ease;
+    }
+
+    .topbar-nav a:hover {
+      color: var(--ink);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 56px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 48px;
+      align-items: center;
+    }
+
+    .hero-copy h1 {
+      margin: 0 0 18px;
+      font-size: clamp(32px, 4.6vw, 52px);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      max-width: 15ch;
+    }
+
+    .hero-copy p {
+      margin: 0 0 28px;
+      font-size: 17px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+      max-width: 52ch;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      padding-top: 22px;
+      border-top: 1px solid var(--line);
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .hero-meta strong {
+      color: var(--cream);
+      font-weight: 600;
+    }
+
+    /* Signature board stage in hero */
+    .hero-stage {
+      position: relative;
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 36px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      overflow: hidden;
+    }
+
+    .hero-stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(45deg, rgba(235, 236, 208, 0.025) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(235, 236, 208, 0.025) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(235, 236, 208, 0.025) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(235, 236, 208, 0.025) 75%);
+      background-size: 64px 64px;
+      background-position: 0 0, 0 32px, 32px -32px, -32px 0;
+      pointer-events: none;
+    }
+
+    .hero-stage-mark {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      width: 100%;
+    }
+
+    .hero-stage-icon {
+      width: 112px;
+      height: 112px;
+      filter: drop-shadow(0 16px 28px rgba(0, 0, 0, 0.35));
+    }
+
+    .hero-stage-wordmark {
+      width: min(176px, 100%);
+      height: auto;
+    }
+
+    .hero-stage-caption {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    /* Section scaffold */
+    .section {
+      padding: 64px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section:last-of-type {
+      border-bottom: 0;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px 32px;
+      margin-bottom: 36px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 3vw, 32px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      color: var(--ink);
+    }
+
+    .section-head p {
+      margin: 0;
+      font-size: 15px;
+      color: var(--ink-muted);
+      max-width: 60ch;
+    }
+
+    .badge-rec {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-green-soft);
+      border: 1px solid rgba(129, 182, 76, 0.35);
+      color: #a9d976;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .badge-rec::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-green);
+    }
+
+    /* Concept showcase */
+    .concept-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .concept-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .concept-card.is-recommended {
+      border-color: rgba(129, 182, 76, 0.38);
+    }
+
+    .concept-header {
+      padding: 24px 28px 20px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+
+    .concept-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+
+    .concept-title-row h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .concept-desc {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+      max-width: 64ch;
+    }
+
+    .concept-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 0.85fr);
+    }
+
+    .specimen-cell {
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .specimen-dark {
+      background: var(--bg-room);
+      border-right: 1px solid var(--line);
+    }
+
+    .specimen-light {
+      background: var(--light-paper);
+      color: var(--light-ink);
+      border-right: 1px solid var(--line);
+    }
+
+    .specimen-scales {
+      background: var(--bg-panel);
+    }
+
+    .cell-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-subtle);
+    }
+
+    .specimen-light .cell-label {
+      color: #625f57;
+    }
+
+    .specimen-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 22px;
+      padding: 6px 0;
+    }
+
+    .specimen-lockup {
+      width: 100%;
+      max-width: 248px;
+      height: auto;
+      display: block;
+    }
+
+    .specimen-mark-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .scale-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+
+    .scale-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .scale-frame {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      background: var(--bg-well);
+      border: 1px solid var(--line);
+      padding: 10px;
+    }
+
+    .scale-frame.is-light {
+      background: var(--light-paper);
+      border-color: var(--light-paper-line);
+    }
+
+    .scale-size {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .scale-note {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    .concepts-secondary {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 28px;
+    }
+
+    /* Palette and Board Themes */
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 48px;
+    }
+
+    .swatch-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      text-align: left;
+      transition: border-color 0.15s ease;
+    }
+
+    .swatch-card:hover {
+      border-color: var(--line-strong);
+    }
+
+    .swatch-chip {
+      height: 82px;
+      width: 100%;
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .swatch-hex {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(29, 28, 26, 0.65);
+      color: var(--ink);
+    }
+
+    .swatch-copy-hint {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(29, 28, 26, 0.52);
+      color: var(--cream);
+      opacity: 0.85;
+    }
+
+    .swatch-body {
+      padding: 14px 16px 16px;
+    }
+
+    .swatch-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 4px;
+    }
+
+    .swatch-role {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .subhead {
+      margin: 0 0 18px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .boards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .board-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .board-svg-wrap {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid rgba(0, 0, 0, 0.35);
+    }
+
+    .board-svg-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .board-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .board-meta h4 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .board-hexes {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .dot-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .dot-sq {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: inline-block;
+    }
+
+    .board-desc {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+
+    /* Typography */
+    .type-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 24px;
+    }
+
+    .type-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      min-width: 0;
+    }
+
+    .type-row {
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .type-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .type-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--ink-subtle);
+    }
+
+    .type-meta code {
+      font-family: var(--font-mono);
+      color: var(--ink-muted);
+    }
+
+    .sample-display {
+      font-size: clamp(26px, 3vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .sample-heading {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .sample-body {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+      margin: 0;
+      max-width: 58ch;
+    }
+
+    .rating-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .rating-box {
+      background: var(--bg-room);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+    }
+
+    .rating-label {
+      font-size: 12px;
+      color: var(--ink-subtle);
+      margin-bottom: 4px;
+    }
+
+    .rating-value {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--cream);
+    }
+
+    .rating-value.is-green { color: var(--accent-green); }
+    .rating-value.is-amber { color: var(--amber); }
+
+    .notation-box {
+      background: var(--bg-well);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.8;
+      color: var(--cream);
+      overflow-x: auto;
+    }
+
+    .notation-box .move-num { color: var(--ink-subtle); }
+    .notation-box .move-good { color: var(--accent-green); font-weight: 600; }
+    .notation-box .move-hint { color: var(--amber); }
+
+    /* Context Previews */
+    .switcher {
+      display: inline-flex;
+      flex-wrap: wrap;
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .switcher-btn {
+      padding: 8px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .switcher-btn:hover {
+      color: var(--ink);
+    }
+
+    .switcher-btn[aria-pressed="true"] {
+      background: var(--accent-green);
+      color: #161812;
+    }
+
+    .context-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .context-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .context-panel.is-wide {
+      grid-column: 1 / -1;
+    }
+
+    .context-panel-head h3 {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .context-panel-head p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    /* 1. PWA Home Screen Mockup */
+    .phone-home {
+      width: 100%;
+      max-width: 300px;
+      margin: 0 auto;
+      background: linear-gradient(165deg, #2b2926 0%, #1c1b19 60%, #151412 100%);
+      border: 1px solid var(--line-strong);
+      border-radius: 28px;
+      padding: 14px 18px 20px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .phone-status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cream);
+      margin-bottom: 18px;
+      padding: 0 4px;
+    }
+
+    .phone-notch {
+      width: 72px;
+      height: 16px;
+      border-radius: 999px;
+      background: #0d0d0c;
+    }
+
+    .home-icons {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px 12px;
+      margin-bottom: 22px;
+    }
+
+    .app-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .app-tile-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app-tile-box.is-dummy {
+      background: rgba(235, 236, 208, 0.07);
+      border: 1px solid rgba(235, 236, 208, 0.08);
+    }
+
+    .app-tile-box.is-dummy span {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: rgba(235, 236, 208, 0.16);
+      display: block;
+    }
+
+    .app-tile-box.is-pchess svg {
+      width: 52px;
+      height: 52px;
+      display: block;
+      filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
+    }
+
+    .app-tile-name {
+      font-size: 11px;
+      color: var(--ink-subtle);
+      text-align: center;
+      line-height: 1.1;
+    }
+
+    .app-tile-name.is-active {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .phone-dock {
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: rgba(235, 236, 208, 0.06);
+      border: 1px solid rgba(235, 236, 208, 0.08);
+    }
+
+    .dock-dot {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(235, 236, 208, 0.1);
+    }
+
+    /* 2. Mobile Top Bar Mockup */
+    .mobile-app-frame {
+      width: 100%;
+      max-width: 375px;
+      margin: 0 auto;
+      background: var(--bg-room);
+      border: 1px solid var(--line-strong);
+      border-radius: 22px;
+      overflow: hidden;
+    }
+
+    .mobile-app-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .mobile-bar-logo {
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+    }
+
+    .mobile-bar-logo svg {
+      height: 28px;
+      width: auto;
+      display: block;
+    }
+
+    .mobile-bar-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: var(--bg-room);
+      border: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--cream);
+    }
+
+    .stat-pill.is-streak {
+      color: var(--amber);
+      border-color: rgba(229, 160, 13, 0.3);
+    }
+
+    .mobile-app-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mobile-turn-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .turn-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .turn-sq {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: var(--cream);
+      border: 1px solid rgba(0, 0, 0, 0.3);
+    }
+
+    .mobile-mini-board {
+      width: 100%;
+      aspect-ratio: 2 / 1;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+
+    .mobile-mini-board svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .mobile-actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    .mock-btn-primary {
+      background: var(--accent-green);
+      color: #161812;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 12px;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .mock-btn-ghost {
+      background: var(--bg-panel);
+      border: 1px solid var(--line);
+      color: var(--amber);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: 8px;
+    }
+
+    /* 3. Desktop Sidebar Mockup */
+    .desktop-frame {
+      background: var(--bg-room);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      min-height: 310px;
+    }
+
+    .desktop-sidebar {
+      background: var(--bg-panel);
+      border-right: 1px solid var(--line);
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .desktop-sidebar-logo svg {
+      height: 32px;
+      width: auto;
+      display: block;
+    }
+
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 20px;
+    }
+
+    .sidebar-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .sidebar-item.is-active {
+      background: rgba(129, 182, 76, 0.14);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .sidebar-item.is-active .sidebar-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+    }
+
+    .sidebar-footer {
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-subtle);
+    }
+
+    .sidebar-footer strong {
+      font-family: var(--font-mono);
+      color: var(--cream);
+      font-weight: 600;
+    }
+
+    .desktop-workspace {
+      padding: 24px 28px;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 24px;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .desktop-board-box {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+
+    .desktop-board-box svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .desktop-puzzle-info {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .desktop-puzzle-info h4 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+
+    .desktop-puzzle-info p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    .feedback-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .feedback-tag {
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .feedback-tag.is-ok {
+      background: rgba(129, 182, 76, 0.16);
+      color: #a9d976;
+    }
+
+    .feedback-tag.is-hint {
+      background: rgba(229, 160, 13, 0.16);
+      color: #f3c14b;
+    }
+
+    .feedback-tag.is-err {
+      background: rgba(217, 72, 59, 0.16);
+      color: #f28479;
+    }
+
+    /* Footer */
+    .footer {
+      padding: 36px 0 48px;
+      color: var(--ink-subtle);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+
+    .footer code {
+      font-family: var(--font-mono);
+      color: var(--ink-muted);
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 960px) {
+      .hero-grid,
+      .type-grid,
+      .context-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .concept-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .specimen-light {
+        border-right: 0;
+      }
+
+      .specimen-scales {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--line);
+      }
+
+      .palette-grid,
+      .boards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .desktop-workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .desktop-board-box {
+        max-width: 220px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .wrap {
+        padding: 0 16px;
+      }
+
+      .topbar-inner {
+        min-height: 54px;
+        gap: 8px;
+      }
+
+      .topbar-brand {
+        gap: 7px;
+        font-size: 14px;
+      }
+
+      .topbar-brand svg {
+        width: 24px;
+        height: 24px;
+      }
+
+      .topbar-nav {
+        gap: 10px;
+        font-size: 12px;
+      }
+
+      .hero {
+        padding: 36px 0 40px;
+      }
+
+      .hero-grid {
+        gap: 28px;
+      }
+
+      .hero-stage {
+        padding: 28px 20px;
+      }
+
+      .section {
+        padding: 44px 0;
+      }
+
+      .section-head {
+        margin-bottom: 24px;
+      }
+
+      .concept-header {
+        padding: 18px 16px;
+      }
+
+      .concept-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .specimen-cell {
+        padding: 20px 16px;
+      }
+
+      .specimen-dark,
+      .specimen-light {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .specimen-scales {
+        border-top: 0;
+      }
+
+      .palette-grid,
+      .boards-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .type-panel {
+        padding: 20px 16px;
+      }
+
+      .rating-strip {
+        grid-template-columns: 1fr;
+      }
+
+      .context-panel {
+        padding: 16px;
+      }
+
+      .switcher {
+        width: 100%;
+      }
+
+      .switcher-btn {
+        flex: 1 1 auto;
+        text-align: center;
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+
+      .desktop-frame {
+        grid-template-columns: 1fr;
+      }
+
+      .desktop-sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 16px;
+        gap: 16px;
+      }
+
+      .sidebar-nav {
+        margin-top: 12px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .desktop-workspace {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="topbar-brand" href="#topo" aria-label="pchess início">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <clipPath id="nav-clip"><rect width="64" height="64" rx="14"/></clipPath>
+          </defs>
+          <g clip-path="url(#nav-clip)">
+            <rect width="64" height="64" fill="#22201d"/>
+            <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+            <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+          </g>
+          <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+          <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+          <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+        </svg>
+        <span>pchess</span>
+      </a>
+      <nav class="topbar-nav" aria-label="Seções da proposta">
+        <a href="#conceitos">Conceitos</a>
+        <a href="#paleta">Paleta</a>
+        <a href="#tipografia">Tipografia</a>
+        <a href="#contexto">Uso real</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="topo">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1>Identidade visual para pchess</h1>
+          <p>
+            Proposta limpa e direta para uma plataforma de puzzles de xadrez ilimitados no celular e no desktop. O ponto de partida é a calma de uma sala de torneio: fundo escuro quente, contraste nítido das peças e um símbolo legível de 16 pixels até a tela inicial do celular.
+          </p>
+          <div class="hero-meta">
+            <span><strong>Nome:</strong> pchess (p de puzzles)</span>
+            <span><strong>Direção recomendada:</strong> Tabuleiro + P</span>
+            <span><strong>Formato:</strong> SVG puro e responsivo</span>
+          </div>
+        </div>
+
+        <div class="hero-stage" aria-label="Apresentação do conceito recomendado">
+          <div class="hero-stage-mark">
+            <svg class="hero-stage-icon" viewBox="0 0 64 64" role="img" aria-label="Ícone pchess Tabuleiro mais P">
+              <defs>
+                <clipPath id="hero-icon-clip"><rect width="64" height="64" rx="14"/></clipPath>
+              </defs>
+              <g clip-path="url(#hero-icon-clip)">
+                <rect width="64" height="64" fill="#22201d"/>
+                <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+              </g>
+              <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.16" stroke-width="1.5"/>
+              <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+              <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+            </svg>
+
+            <svg class="hero-stage-wordmark" viewBox="76 8 170 48" role="img" aria-label="Wordmark pchess">
+              <g aria-hidden="true">
+                <rect x="80" y="19.7" width="5" height="32.3" fill="#81b64c"/>
+                <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#81b64c" stroke-width="5"/>
+                <g fill="none" stroke="#ebecd0" stroke-linecap="butt">
+                  <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                  <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                  <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                  <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                  <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                  <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                  <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+          <div class="hero-stage-caption">
+            <span class="badge-rec">Recomendado</span>
+            <span>Conceito 1: Tabuleiro + P</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 Logo Concepts -->
+    <section class="section" id="conceitos">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2>Três conceitos de logo</h2>
+            <p>
+              Cada direção foi desenhada em vetor limpo para funcionar sem perda de contraste em fundo escuro, fundo claro e tamanhos reduzidos de favicon e ícone de celular.
+            </p>
+          </div>
+        </div>
+
+        <div class="concept-stack">
+          <!-- Conceito 1 -->
+          <article class="concept-card is-recommended">
+            <div class="concept-header">
+              <div>
+                <div class="concept-title-row">
+                  <h3>Conceito 1: Tabuleiro + P</h3>
+                  <span class="badge-rec">Recomendado</span>
+                </div>
+                <p class="concept-desc">
+                  Monograma geométrico "p" alinhado ao grid de um tabuleiro 2×2 sutil, com destaque em verde torneio (#81b64c) e casa-alvo creme (#ebecd0) equilibrando o quadrante inferior direito.
+                </p>
+              </div>
+            </div>
+
+            <div class="concept-grid">
+              <!-- Dark -->
+              <div class="specimen-cell specimen-dark">
+                <span class="cell-label">Fundo escuro (#1d1c1a)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 248 64" role="img" aria-label="Conceito 1 em fundo escuro">
+                    <defs>
+                      <clipPath id="c1-dark-clip"><rect width="64" height="64" rx="14"/></clipPath>
+                    </defs>
+                    <g>
+                      <g clip-path="url(#c1-dark-clip)">
+                        <rect width="64" height="64" fill="#22201d"/>
+                        <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                        <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+                      </g>
+                      <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                      <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+                      <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+                    </g>
+                    <g aria-hidden="true">
+                      <rect x="80" y="19.7" width="5" height="32.3" fill="#81b64c"/>
+                      <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#81b64c" stroke-width="5"/>
+                      <g fill="none" stroke="#ebecd0" stroke-linecap="butt">
+                        <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                        <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                        <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                        <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                        <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                        <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                        <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      </g>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">Arquivos prontos: pchess-icon.svg e pchess-wordmark.svg</span>
+              </div>
+
+              <!-- Light -->
+              <div class="specimen-cell specimen-light">
+                <span class="cell-label">Fundo claro (#f5f4ec)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 248 64" role="img" aria-label="Conceito 1 em fundo claro">
+                    <defs>
+                      <clipPath id="c1-light-clip"><rect width="64" height="64" rx="14"/></clipPath>
+                    </defs>
+                    <g>
+                      <g clip-path="url(#c1-light-clip)">
+                        <rect width="64" height="64" fill="#22201d"/>
+                        <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                        <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+                      </g>
+                      <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+                      <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+                    </g>
+                    <g aria-hidden="true">
+                      <rect x="80" y="19.7" width="5" height="32.3" fill="#5e8d31"/>
+                      <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#5e8d31" stroke-width="5"/>
+                      <g fill="none" stroke="#1d1c1a" stroke-linecap="butt">
+                        <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                        <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                        <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                        <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                        <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                        <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                        <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      </g>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">Versão clara com verde escurecido para contraste</span>
+              </div>
+
+              <!-- Scales -->
+              <div class="specimen-cell specimen-scales">
+                <span class="cell-label">Escala reduzida (favicon e celular)</span>
+                <div class="scale-row">
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="16" height="16" viewBox="0 0 64 64" aria-label="16px">
+                        <defs><clipPath id="c1-s16"><rect width="64" height="64" rx="14"/></clipPath></defs>
+                        <g clip-path="url(#c1-s16)">
+                          <rect width="64" height="64" fill="#22201d"/>
+                          <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                          <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+                        </g>
+                        <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+                        <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">16px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="32" height="32" viewBox="0 0 64 64" aria-label="32px">
+                        <defs><clipPath id="c1-s32"><rect width="64" height="64" rx="14"/></clipPath></defs>
+                        <g clip-path="url(#c1-s32)">
+                          <rect width="64" height="64" fill="#22201d"/>
+                          <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                          <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+                        </g>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                        <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+                        <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">32px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="48" height="48" viewBox="0 0 64 64" aria-label="48px">
+                        <defs><clipPath id="c1-s48"><rect width="64" height="64" rx="14"/></clipPath></defs>
+                        <g clip-path="url(#c1-s48)">
+                          <rect width="64" height="64" fill="#22201d"/>
+                          <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+                          <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+                        </g>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                        <path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>
+                        <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">48px</span>
+                  </div>
+                </div>
+                <p class="scale-note">
+                  Todas as bordas do "p" caem em múltiplos exatos de 4 unidades, preservando nitidez absoluta em 16×16.
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <!-- Conceito 2 -->
+          <article class="concept-card">
+            <div class="concept-header">
+              <div>
+                <div class="concept-title-row">
+                  <h3>Conceito 2: Peão-Puzzle</h3>
+                </div>
+                <p class="concept-desc">
+                  Silhueta minimalista de peão Staunton dividida ao meio por um único encaixe de quebra-cabeça entre o creme (#ebecd0) e o verde torneio (#81b64c). Altamente reconhecível como ícone de aplicativo móvel sem precisar de texto.
+                </p>
+              </div>
+            </div>
+
+            <div class="concept-grid">
+              <!-- Dark -->
+              <div class="specimen-cell specimen-dark">
+                <span class="cell-label">Fundo escuro (#1d1c1a)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 248 64" role="img" aria-label="Conceito 2 em fundo escuro">
+                    <defs>
+                      <clipPath id="c2-dark-pawn">
+                        <circle cx="32" cy="16.5" r="8.5"/>
+                        <rect x="21" y="25.8" width="22" height="4.4" rx="2.2"/>
+                        <path d="M 24.5 29.8 C 23.8 36.8, 19.6 43, 15.2 48.2 H 14.5 A 2 2 0 0 0 12.5 50.2 V 53.5 A 2.5 2.5 0 0 0 15 56 H 49 A 2.5 2.5 0 0 0 51.5 53.5 V 50.2 A 2 2 0 0 0 49.5 48.2 H 48.8 C 44.4 43, 40.2 36.8, 39.5 29.8 Z"/>
+                      </clipPath>
+                    </defs>
+                    <g>
+                      <rect width="64" height="64" rx="14" fill="#23211e"/>
+                      <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                      <g clip-path="url(#c2-dark-pawn)">
+                        <rect width="64" height="64" fill="#81b64c"/>
+                        <path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>
+                        <path fill="none" stroke="#23211e" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>
+                      </g>
+                    </g>
+                    <g aria-hidden="true">
+                      <rect x="80" y="19.7" width="5" height="32.3" fill="#81b64c"/>
+                      <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#81b64c" stroke-width="5"/>
+                      <g fill="none" stroke="#ebecd0" stroke-linecap="butt">
+                        <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                        <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                        <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                        <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                        <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                        <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                        <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      </g>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">Encaixe central comunica xadrez e tática de imediato</span>
+              </div>
+
+              <!-- Light -->
+              <div class="specimen-cell specimen-light">
+                <span class="cell-label">Fundo claro (#f5f4ec)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 248 64" role="img" aria-label="Conceito 2 em fundo claro">
+                    <defs>
+                      <clipPath id="c2-light-pawn">
+                        <circle cx="32" cy="16.5" r="8.5"/>
+                        <rect x="21" y="25.8" width="22" height="4.4" rx="2.2"/>
+                        <path d="M 24.5 29.8 C 23.8 36.8, 19.6 43, 15.2 48.2 H 14.5 A 2 2 0 0 0 12.5 50.2 V 53.5 A 2.5 2.5 0 0 0 15 56 H 49 A 2.5 2.5 0 0 0 51.5 53.5 V 50.2 A 2 2 0 0 0 49.5 48.2 H 48.8 C 44.4 43, 40.2 36.8, 39.5 29.8 Z"/>
+                      </clipPath>
+                    </defs>
+                    <g>
+                      <rect width="64" height="64" rx="14" fill="#eae8dc"/>
+                      <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#1d1c1a" stroke-opacity="0.12" stroke-width="1.5"/>
+                      <g clip-path="url(#c2-light-pawn)">
+                        <rect width="64" height="64" fill="#6ca03b"/>
+                        <path fill="#272522" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>
+                        <path fill="none" stroke="#eae8dc" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>
+                      </g>
+                    </g>
+                    <g aria-hidden="true">
+                      <rect x="80" y="19.7" width="5" height="32.3" fill="#5e8d31"/>
+                      <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#5e8d31" stroke-width="5"/>
+                      <g fill="none" stroke="#1d1c1a" stroke-linecap="butt">
+                        <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                        <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                        <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                        <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                        <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                        <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                        <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      </g>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">Peão grafite e verde sobre casa clara</span>
+              </div>
+
+              <!-- Scales -->
+              <div class="specimen-cell specimen-scales">
+                <span class="cell-label">Escala reduzida (favicon e celular)</span>
+                <div class="scale-row">
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="16" height="16" viewBox="0 0 64 64" aria-label="16px">
+                        <defs>
+                          <clipPath id="c2-s16-pawn">
+                            <circle cx="32" cy="18" r="8"/>
+                            <rect x="22" y="26.5" width="20" height="4.2" rx="2.1"/>
+                            <path d="M 25 30.2 C 24.4 36.8, 20.6 42.5, 16.5 47.4 H 15.5 A 2 2 0 0 0 13.5 49.4 V 52.5 A 2.5 2.5 0 0 0 16 55 H 48 A 2.5 2.5 0 0 0 50.5 52.5 V 49.4 A 2 2 0 0 0 48.5 47.4 H 47.5 C 43.4 42.5, 39.6 36.8, 39 30.2 Z"/>
+                          </clipPath>
+                        </defs>
+                        <rect width="64" height="64" rx="14" fill="#23211e"/>
+                        <g clip-path="url(#c2-s16-pawn)">
+                          <rect width="64" height="64" fill="#81b64c"/>
+                          <path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>
+                        </g>
+                      </svg>
+                    </div>
+                    <span class="scale-size">16px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="32" height="32" viewBox="0 0 64 64" aria-label="32px">
+                        <defs>
+                          <clipPath id="c2-s32-pawn">
+                            <circle cx="32" cy="18" r="8"/>
+                            <rect x="22" y="26.5" width="20" height="4.2" rx="2.1"/>
+                            <path d="M 25 30.2 C 24.4 36.8, 20.6 42.5, 16.5 47.4 H 15.5 A 2 2 0 0 0 13.5 49.4 V 52.5 A 2.5 2.5 0 0 0 16 55 H 48 A 2.5 2.5 0 0 0 50.5 52.5 V 49.4 A 2 2 0 0 0 48.5 47.4 H 47.5 C 43.4 42.5, 39.6 36.8, 39 30.2 Z"/>
+                          </clipPath>
+                        </defs>
+                        <rect width="64" height="64" rx="14" fill="#23211e"/>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                        <g clip-path="url(#c2-s32-pawn)">
+                          <rect width="64" height="64" fill="#81b64c"/>
+                          <path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>
+                          <path fill="none" stroke="#23211e" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>
+                        </g>
+                      </svg>
+                    </div>
+                    <span class="scale-size">32px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="48" height="48" viewBox="0 0 64 64" aria-label="48px">
+                        <defs>
+                          <clipPath id="c2-s48-pawn">
+                            <circle cx="32" cy="18" r="8"/>
+                            <rect x="22" y="26.5" width="20" height="4.2" rx="2.1"/>
+                            <path d="M 25 30.2 C 24.4 36.8, 20.6 42.5, 16.5 47.4 H 15.5 A 2 2 0 0 0 13.5 49.4 V 52.5 A 2.5 2.5 0 0 0 16 55 H 48 A 2.5 2.5 0 0 0 50.5 52.5 V 49.4 A 2 2 0 0 0 48.5 47.4 H 47.5 C 43.4 42.5, 39.6 36.8, 39 30.2 Z"/>
+                          </clipPath>
+                        </defs>
+                        <rect width="64" height="64" rx="14" fill="#23211e"/>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+                        <g clip-path="url(#c2-s48-pawn)">
+                          <rect width="64" height="64" fill="#81b64c"/>
+                          <path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>
+                          <path fill="none" stroke="#23211e" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>
+                        </g>
+                      </svg>
+                    </div>
+                    <span class="scale-size">48px</span>
+                  </div>
+                </div>
+                <p class="scale-note">
+                  Ótima presença na tela inicial do celular; o detalhe do encaixe brilha a partir de 32px.
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <!-- Conceito 3 -->
+          <article class="concept-card">
+            <div class="concept-header">
+              <div>
+                <div class="concept-title-row">
+                  <h3>Conceito 3: Tipográfico Direto</h3>
+                </div>
+                <p class="concept-desc">
+                  Wordmark atemporal onde a letra "p" já nasce dentro de uma casa quadrada de tabuleiro verde-esmeralda (#26784d), formando o próprio bloco inicial de "pchess". Mínimo de elementos, máxima longevidade.
+                </p>
+              </div>
+            </div>
+
+            <div class="concept-grid">
+              <!-- Dark -->
+              <div class="specimen-cell specimen-dark">
+                <span class="cell-label">Fundo escuro (#1d1c1a)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 202 64" role="img" aria-label="Conceito 3 em fundo escuro">
+                    <g>
+                      <rect x="0" y="9" width="46" height="46" rx="9" fill="#26784d"/>
+                      <rect x="1" y="10" width="44" height="44" rx="8" fill="none" stroke="#ebecd0" stroke-opacity="0.18" stroke-width="1.5"/>
+                      <rect x="12.5" y="19.7" width="5" height="29.5" fill="#ebecd0"/>
+                      <circle cx="24.5" cy="31.5" r="9.4" fill="none" stroke="#ebecd0" stroke-width="5"/>
+                    </g>
+                    <g fill="none" stroke="#ebecd0" stroke-linecap="butt" transform="translate(-56 0)" aria-hidden="true">
+                      <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                      <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                      <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                      <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                      <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                      <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">O ícone já é a própria inicial da palavra</span>
+              </div>
+
+              <!-- Light -->
+              <div class="specimen-cell specimen-light">
+                <span class="cell-label">Fundo claro (#f5f4ec)</span>
+                <div class="specimen-stage">
+                  <svg class="specimen-lockup" viewBox="0 0 202 64" role="img" aria-label="Conceito 3 em fundo claro">
+                    <g>
+                      <rect x="0" y="9" width="46" height="46" rx="9" fill="#26784d"/>
+                      <rect x="12.5" y="19.7" width="5" height="29.5" fill="#f5f4ec"/>
+                      <circle cx="24.5" cy="31.5" r="9.4" fill="none" stroke="#f5f4ec" stroke-width="5"/>
+                    </g>
+                    <g fill="none" stroke="#1d1c1a" stroke-linecap="butt" transform="translate(-56 0)" aria-hidden="true">
+                      <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+                      <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+                      <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+                      <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+                      <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+                      <path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                      <path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>
+                    </g>
+                  </svg>
+                </div>
+                <span class="cell-label">Contraste constante nos dois fundos</span>
+              </div>
+
+              <!-- Scales -->
+              <div class="specimen-cell specimen-scales">
+                <span class="cell-label">Escala reduzida (favicon e celular)</span>
+                <div class="scale-row">
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="16" height="16" viewBox="0 0 64 64" aria-label="16px">
+                        <rect width="64" height="64" rx="12" fill="#26784d"/>
+                        <rect x="17" y="13.5" width="7.2" height="39.5" fill="#ebecd0"/>
+                        <circle cx="33.5" cy="27.5" r="11.2" fill="none" stroke="#ebecd0" stroke-width="7.2"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">16px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="32" height="32" viewBox="0 0 64 64" aria-label="32px">
+                        <rect width="64" height="64" rx="12" fill="#26784d"/>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="11.25" fill="none" stroke="#ebecd0" stroke-opacity="0.18" stroke-width="1.5"/>
+                        <rect x="17" y="13.5" width="7.2" height="39.5" fill="#ebecd0"/>
+                        <circle cx="33.5" cy="27.5" r="11.2" fill="none" stroke="#ebecd0" stroke-width="7.2"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">32px</span>
+                  </div>
+                  <div class="scale-item">
+                    <div class="scale-frame">
+                      <svg width="48" height="48" viewBox="0 0 64 64" aria-label="48px">
+                        <rect width="64" height="64" rx="12" fill="#26784d"/>
+                        <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="11.25" fill="none" stroke="#ebecd0" stroke-opacity="0.18" stroke-width="1.5"/>
+                        <rect x="17" y="13.5" width="7.2" height="39.5" fill="#ebecd0"/>
+                        <circle cx="33.5" cy="27.5" r="11.2" fill="none" stroke="#ebecd0" stroke-width="7.2"/>
+                      </svg>
+                    </div>
+                    <span class="scale-size">48px</span>
+                  </div>
+                </div>
+                <p class="scale-note">
+                  Leitura mais rápida em abas de navegador; ocupa menos largura horizontal na barra mobile.
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Palette + 3 Board Themes -->
+    <section class="section" id="paleta">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2>Paleta de cores</h2>
+            <p>
+              Seis tokens diretos que evitam fadiga visual em sessões longas de cálculo. Clique em qualquer cor para copiar o código hexadecimal.
+            </p>
+          </div>
+        </div>
+
+        <div class="palette-grid">
+          <button type="button" class="swatch-card" data-copy="#1d1c1a">
+            <div class="swatch-chip" style="background: #1d1c1a;">
+              <span class="swatch-hex">#1d1c1a</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Sala escura</h3>
+              <p class="swatch-role">Fundo principal da aplicação. Carvão quente que valoriza o tabuleiro sem pesar os olhos.</p>
+            </div>
+          </button>
+
+          <button type="button" class="swatch-card" data-copy="#272522">
+            <div class="swatch-chip" style="background: #272522;">
+              <span class="swatch-hex">#272522</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Mesa elevada</h3>
+              <p class="swatch-role">Superfície de barras laterais, cabeçalhos, cartões de histórico e painéis de controles.</p>
+            </div>
+          </button>
+
+          <button type="button" class="swatch-card" data-copy="#81b64c">
+            <div class="swatch-chip" style="background: #81b64c;">
+              <span class="swatch-hex">#81b64c</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Verde torneio</h3>
+              <p class="swatch-role">Cor assinatura da marca, botão principal ("Próximo puzzle") e confirmação de lance correto.</p>
+            </div>
+          </button>
+
+          <button type="button" class="swatch-card" data-copy="#ebecd0">
+            <div class="swatch-chip" style="background: #ebecd0;">
+              <span class="swatch-hex">#ebecd0</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Creme de casa clara</h3>
+              <p class="swatch-role">Contraste principal para textos, peças claras, números de rating e casas claras do tabuleiro.</p>
+            </div>
+          </button>
+
+          <button type="button" class="swatch-card" data-copy="#e5a00d">
+            <div class="swatch-chip" style="background: #e5a00d;">
+              <span class="swatch-hex">#e5a00d</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Âmbar de dica</h3>
+              <p class="swatch-role">Sinalização de dica tática, casa selecionada e contador de sequência de acertos.</p>
+            </div>
+          </button>
+
+          <button type="button" class="swatch-card" data-copy="#d9483b">
+            <div class="swatch-chip" style="background: #d9483b;">
+              <span class="swatch-hex">#d9483b</span>
+              <span class="swatch-copy-hint">Copiar</span>
+            </div>
+            <div class="swatch-body">
+              <h3 class="swatch-name">Carmesim de erro</h3>
+              <p class="swatch-role">Retorno imediato para lance incorreto, perda de vida no modo sobrevivência e alertas.</p>
+            </div>
+          </button>
+        </div>
+
+        <h3 class="subhead">Três temas de tabuleiro</h3>
+        <div class="boards-grid">
+          <!-- Clube Verde -->
+          <div class="board-card">
+            <div class="board-svg-wrap">
+              <svg viewBox="0 0 160 160" role="img" aria-label="Prévia do tabuleiro Clube Verde">
+                <rect width="160" height="160" fill="#ebecd0"/>
+                <g fill="#739552">
+                  <rect x="40" y="0" width="40" height="40"/>
+                  <rect x="120" y="0" width="40" height="40"/>
+                  <rect x="0" y="40" width="40" height="40"/>
+                  <rect x="80" y="40" width="40" height="40"/>
+                  <rect x="40" y="80" width="40" height="40"/>
+                  <rect x="120" y="80" width="40" height="40"/>
+                  <rect x="0" y="120" width="40" height="40"/>
+                  <rect x="80" y="120" width="40" height="40"/>
+                </g>
+                <!-- Tactical highlight -->
+                <rect x="40" y="120" width="40" height="40" fill="#f5f682" fill-opacity="0.65"/>
+                <rect x="80" y="40" width="40" height="40" fill="#baca44" fill-opacity="0.72"/>
+                <circle cx="100" cy="60" r="6" fill="#1d1c1a" fill-opacity="0.22"/>
+                <!-- Black King on g8 (120,0) -->
+                <g transform="translate(120 0)" fill="#22201d" stroke="#ebecd0" stroke-width="1.2">
+                  <path d="M20 7 V13 M17 10 H23" stroke="#22201d" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M12 28 C10 21, 13 15, 20 15 C27 15, 30 21, 28 28 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <!-- Black Rook on f8 (80,0) -->
+                <g transform="translate(80 0)" fill="#22201d" stroke="#ebecd0" stroke-width="1.1">
+                  <path d="M11 10 H15 V13 H18 V10 H22 V13 H25 V10 H29 V16 H11 Z"/>
+                  <path d="M13 17 H27 L25 28 H15 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <!-- Black Pawn on g7 (120,40) -->
+                <g transform="translate(120 40)" fill="#22201d" stroke="#ebecd0" stroke-width="1.1">
+                  <circle cx="20" cy="14" r="4.5"/>
+                  <path d="M15 20 H25 L27 29 H13 Z"/>
+                  <rect x="11.5" y="29.5" width="17" height="4" rx="1.5"/>
+                </g>
+                <!-- White Knight on f6 (80,40) target / White Queen on e5 (40,120) -->
+                <g transform="translate(40 120)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M9 14 L14 27 H26 L31 14 L25 20 L20 11 L15 20 Z"/>
+                  <rect x="11" y="28.5" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <!-- White Knight on d6 (0,80) -->
+                <g transform="translate(0 80)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M 12.5 28.5 C 13 23.5, 16.5 21, 18.5 18.5 L 13 19.5 L 11 17 L 15.5 12 L 16.5 8.5 L 20.5 11 C 25.5 12.5, 28.5 17.5, 28 28.5 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+              </svg>
+            </div>
+            <div class="board-meta">
+              <h4>Clube Verde</h4>
+              <div class="board-hexes">
+                <span class="dot-pair">
+                  <span class="dot-sq" style="background:#ebecd0"></span>
+                  <span class="dot-sq" style="background:#739552"></span>
+                </span>
+                <span>#ebecd0 / #739552</span>
+              </div>
+            </div>
+            <p class="board-desc">Padrão oficial do pchess. Referência imediata aos tabuleiros de torneio com leitura limpa das peças.</p>
+          </div>
+
+          <!-- Nogueira -->
+          <div class="board-card">
+            <div class="board-svg-wrap">
+              <svg viewBox="0 0 160 160" role="img" aria-label="Prévia do tabuleiro Nogueira">
+                <rect width="160" height="160" fill="#ecd8b8"/>
+                <g fill="#a97a54">
+                  <rect x="40" y="0" width="40" height="40"/>
+                  <rect x="120" y="0" width="40" height="40"/>
+                  <rect x="0" y="40" width="40" height="40"/>
+                  <rect x="80" y="40" width="40" height="40"/>
+                  <rect x="40" y="80" width="40" height="40"/>
+                  <rect x="120" y="80" width="40" height="40"/>
+                  <rect x="0" y="120" width="40" height="40"/>
+                  <rect x="80" y="120" width="40" height="40"/>
+                </g>
+                <rect x="40" y="120" width="40" height="40" fill="#e5a00d" fill-opacity="0.32"/>
+                <rect x="80" y="40" width="40" height="40" fill="#e5a00d" fill-opacity="0.42"/>
+                <circle cx="100" cy="60" r="6" fill="#1d1c1a" fill-opacity="0.24"/>
+                <g transform="translate(120 0)" fill="#22201d" stroke="#ecd8b8" stroke-width="1.2">
+                  <path d="M20 7 V13 M17 10 H23" stroke="#22201d" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M12 28 C10 21, 13 15, 20 15 C27 15, 30 21, 28 28 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(80 0)" fill="#22201d" stroke="#ecd8b8" stroke-width="1.1">
+                  <path d="M11 10 H15 V13 H18 V10 H22 V13 H25 V10 H29 V16 H11 Z"/>
+                  <path d="M13 17 H27 L25 28 H15 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(120 40)" fill="#22201d" stroke="#ecd8b8" stroke-width="1.1">
+                  <circle cx="20" cy="14" r="4.5"/>
+                  <path d="M15 20 H25 L27 29 H13 Z"/>
+                  <rect x="11.5" y="29.5" width="17" height="4" rx="1.5"/>
+                </g>
+                <g transform="translate(40 120)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M9 14 L14 27 H26 L31 14 L25 20 L20 11 L15 20 Z"/>
+                  <rect x="11" y="28.5" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(0 80)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M 12.5 28.5 C 13 23.5, 16.5 21, 18.5 18.5 L 13 19.5 L 11 17 L 15.5 12 L 16.5 8.5 L 20.5 11 C 25.5 12.5, 28.5 17.5, 28 28.5 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+              </svg>
+            </div>
+            <div class="board-meta">
+              <h4>Nogueira</h4>
+              <div class="board-hexes">
+                <span class="dot-pair">
+                  <span class="dot-sq" style="background:#ecd8b8"></span>
+                  <span class="dot-sq" style="background:#a97a54"></span>
+                </span>
+                <span>#ecd8b8 / #a97a54</span>
+              </div>
+            </div>
+            <p class="board-desc">Madeira clássica quente para quem prefere o clima tátil de tabuleiro tradicional em estudo noturno.</p>
+          </div>
+
+          <!-- Ardósia -->
+          <div class="board-card">
+            <div class="board-svg-wrap">
+              <svg viewBox="0 0 160 160" role="img" aria-label="Prévia do tabuleiro Ardósia">
+                <rect width="160" height="160" fill="#dee3e6"/>
+                <g fill="#7e96a3">
+                  <rect x="40" y="0" width="40" height="40"/>
+                  <rect x="120" y="0" width="40" height="40"/>
+                  <rect x="0" y="40" width="40" height="40"/>
+                  <rect x="80" y="40" width="40" height="40"/>
+                  <rect x="40" y="80" width="40" height="40"/>
+                  <rect x="120" y="80" width="40" height="40"/>
+                  <rect x="0" y="120" width="40" height="40"/>
+                  <rect x="80" y="120" width="40" height="40"/>
+                </g>
+                <rect x="40" y="120" width="40" height="40" fill="#81b64c" fill-opacity="0.34"/>
+                <rect x="80" y="40" width="40" height="40" fill="#81b64c" fill-opacity="0.46"/>
+                <circle cx="100" cy="60" r="6" fill="#1d1c1a" fill-opacity="0.22"/>
+                <g transform="translate(120 0)" fill="#22201d" stroke="#dee3e6" stroke-width="1.2">
+                  <path d="M20 7 V13 M17 10 H23" stroke="#22201d" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M12 28 C10 21, 13 15, 20 15 C27 15, 30 21, 28 28 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(80 0)" fill="#22201d" stroke="#dee3e6" stroke-width="1.1">
+                  <path d="M11 10 H15 V13 H18 V10 H22 V13 H25 V10 H29 V16 H11 Z"/>
+                  <path d="M13 17 H27 L25 28 H15 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(120 40)" fill="#22201d" stroke="#dee3e6" stroke-width="1.1">
+                  <circle cx="20" cy="14" r="4.5"/>
+                  <path d="M15 20 H25 L27 29 H13 Z"/>
+                  <rect x="11.5" y="29.5" width="17" height="4" rx="1.5"/>
+                </g>
+                <g transform="translate(40 120)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M9 14 L14 27 H26 L31 14 L25 20 L20 11 L15 20 Z"/>
+                  <rect x="11" y="28.5" width="18" height="4.5" rx="1.5"/>
+                </g>
+                <g transform="translate(0 80)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                  <path d="M 12.5 28.5 C 13 23.5, 16.5 21, 18.5 18.5 L 13 19.5 L 11 17 L 15.5 12 L 16.5 8.5 L 20.5 11 C 25.5 12.5, 28.5 17.5, 28 28.5 Z"/>
+                  <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                </g>
+              </svg>
+            </div>
+            <div class="board-meta">
+              <h4>Ardósia</h4>
+              <div class="board-hexes">
+                <span class="dot-pair">
+                  <span class="dot-sq" style="background:#dee3e6"></span>
+                  <span class="dot-sq" style="background:#7e96a3"></span>
+                </span>
+                <span>#dee3e6 / #7e96a3</span>
+              </div>
+            </div>
+            <p class="board-desc">Alternativa fria e neutra com alto contraste para leitura técnica e destaque limpo de setas e lances.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Typography -->
+    <section class="section" id="tipografia">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2>Tipografia</h2>
+            <p>
+              Uma única família geométrica limpa (Plus Jakarta Sans) mantém a interface direta e coerente com o contorno circular do "p". IBM Plex Mono aparece somente em notação algébrica, cronômetros e ratings tabulares.
+            </p>
+          </div>
+        </div>
+
+        <div class="type-grid">
+          <div class="type-panel">
+            <div class="type-row">
+              <div class="type-meta">
+                <span>Título principal</span>
+                <code>Plus Jakarta Sans 800 / -0.03em</code>
+              </div>
+              <p class="sample-display">Encontre o melhor lance para as brancas</p>
+            </div>
+
+            <div class="type-row">
+              <div class="type-meta">
+                <span>Subtítulo e seção</span>
+                <code>Plus Jakarta Sans 700 / 20px</code>
+              </div>
+              <p class="sample-heading">Mate em dois na coluna aberta</p>
+            </div>
+
+            <div class="type-row">
+              <div class="type-meta">
+                <span>Corpo de interface</span>
+                <code>Plus Jakarta Sans 400 / 15px / 1.6</code>
+              </div>
+              <p class="sample-body">
+                Observe a peça sobrecarregada em f7 antes de mover. Puzzles sem limite diário, ajustados automaticamente ao seu ritmo de acerto.
+              </p>
+            </div>
+          </div>
+
+          <div class="type-panel">
+            <div class="type-row">
+              <div class="type-meta">
+                <span>Números tabulares</span>
+                <code>IBM Plex Mono 600 / tabular-nums</code>
+              </div>
+              <div class="rating-strip">
+                <div class="rating-box">
+                  <div class="rating-label">Rating</div>
+                  <div class="rating-value">1842</div>
+                </div>
+                <div class="rating-box">
+                  <div class="rating-label">Variação</div>
+                  <div class="rating-value is-green">+14</div>
+                </div>
+                <div class="rating-box">
+                  <div class="rating-label">Sequência</div>
+                  <div class="rating-value is-amber">12</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="type-row">
+              <div class="type-meta">
+                <span>Notação algébrica</span>
+                <code>IBM Plex Mono 500 / 14px</code>
+              </div>
+              <div class="notation-box">
+                <div><span class="move-num">24.</span> <span class="move-good">Qxf7+</span> Kh8</div>
+                <div><span class="move-num">25.</span> <span class="move-good">Ng6+</span> hxg6</div>
+                <div><span class="move-num">26.</span> <span class="move-hint">Rh3#</span> 1-0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Context Previews -->
+    <section class="section" id="contexto">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2>Aplicação em contexto real</h2>
+            <p>
+              Compare como cada um dos três conceitos se comporta na tela inicial do celular (PWA), na barra superior mobile e na barra lateral desktop.
+            </p>
+          </div>
+          <div class="switcher" role="group" aria-label="Escolher conceito para prévia">
+            <button type="button" class="switcher-btn" data-concept="1" aria-pressed="true">Conceito 1</button>
+            <button type="button" class="switcher-btn" data-concept="2" aria-pressed="false">Conceito 2</button>
+            <button type="button" class="switcher-btn" data-concept="3" aria-pressed="false">Conceito 3</button>
+          </div>
+        </div>
+
+        <div class="context-grid">
+          <!-- 1. Mobile Home Screen PWA Icon -->
+          <div class="context-panel">
+            <div class="context-panel-head">
+              <h3>Tela inicial do celular (PWA)</h3>
+              <p>Presença do ícone ao lado de outros aplicativos no telefone.</p>
+            </div>
+
+            <div class="phone-home" aria-label="Simulação de tela inicial do celular">
+              <div class="phone-status">
+                <span>09:41</span>
+                <span class="phone-notch" aria-hidden="true"></span>
+                <span>5G</span>
+              </div>
+
+              <div class="home-icons">
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Notas</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Agenda</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-pchess" id="ctx-pwa-icon"></div>
+                  <span class="app-tile-name is-active">pchess</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Relógio</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Mapas</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Música</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Leitor</span>
+                </div>
+                <div class="app-tile">
+                  <div class="app-tile-box is-dummy"><span></span></div>
+                  <span class="app-tile-name">Ajustes</span>
+                </div>
+              </div>
+
+              <div class="phone-dock" aria-hidden="true">
+                <span class="dock-dot"></span>
+                <span class="dock-dot"></span>
+                <span class="dock-dot"></span>
+                <span class="dock-dot"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Mobile Top Bar -->
+          <div class="context-panel">
+            <div class="context-panel-head">
+              <h3>Barra superior mobile</h3>
+              <p>Cabeçalho compacto de 375px com leitura imediata e espaço máximo para o tabuleiro.</p>
+            </div>
+
+            <div class="mobile-app-frame" aria-label="Simulação da barra superior no celular">
+              <div class="mobile-app-bar">
+                <div class="mobile-bar-logo" id="ctx-mobile-logo"></div>
+                <div class="mobile-bar-stats">
+                  <span class="stat-pill">1842</span>
+                  <span class="stat-pill is-streak">12x</span>
+                </div>
+              </div>
+
+              <div class="mobile-app-body">
+                <div class="mobile-turn-banner">
+                  <span class="turn-indicator">
+                    <span class="turn-sq" aria-hidden="true"></span>
+                    Brancas jogam
+                  </span>
+                  <span>Puzzle #4821</span>
+                </div>
+
+                <div class="mobile-mini-board">
+                  <svg viewBox="0 0 320 160" aria-hidden="true">
+                    <rect width="320" height="160" fill="#ebecd0"/>
+                    <g fill="#739552">
+                      <rect x="40" y="0" width="40" height="40"/>
+                      <rect x="120" y="0" width="40" height="40"/>
+                      <rect x="200" y="0" width="40" height="40"/>
+                      <rect x="280" y="0" width="40" height="40"/>
+                      <rect x="0" y="40" width="40" height="40"/>
+                      <rect x="80" y="40" width="40" height="40"/>
+                      <rect x="160" y="40" width="40" height="40"/>
+                      <rect x="240" y="40" width="40" height="40"/>
+                      <rect x="40" y="80" width="40" height="40"/>
+                      <rect x="120" y="80" width="40" height="40"/>
+                      <rect x="200" y="80" width="40" height="40"/>
+                      <rect x="280" y="80" width="40" height="40"/>
+                      <rect x="0" y="120" width="40" height="40"/>
+                      <rect x="80" y="120" width="40" height="40"/>
+                      <rect x="160" y="120" width="40" height="40"/>
+                      <rect x="240" y="120" width="40" height="40"/>
+                    </g>
+                    <rect x="120" y="80" width="40" height="40" fill="#f5f682" fill-opacity="0.7"/>
+                    <rect x="200" y="40" width="40" height="40" fill="#baca44" fill-opacity="0.75"/>
+                    <circle cx="220" cy="60" r="6" fill="#1d1c1a" fill-opacity="0.22"/>
+                    <g transform="translate(240 0)" fill="#22201d" stroke="#ebecd0" stroke-width="1.2">
+                      <path d="M20 7 V13 M17 10 H23" stroke="#22201d" stroke-width="2.2" stroke-linecap="round"/>
+                      <path d="M12 28 C10 21, 13 15, 20 15 C27 15, 30 21, 28 28 Z"/>
+                      <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                    </g>
+                    <g transform="translate(120 80)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                      <path d="M9 14 L14 27 H26 L31 14 L25 20 L20 11 L15 20 Z"/>
+                      <rect x="11" y="28.5" width="18" height="4.5" rx="1.5"/>
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="mobile-actions">
+                  <span class="mock-btn-primary">Próximo puzzle</span>
+                  <span class="mock-btn-ghost">Dica</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Desktop Sidebar -->
+          <div class="context-panel is-wide">
+            <div class="context-panel-head">
+              <h3>Barra lateral desktop</h3>
+              <p>Navegação fixa sobre superfície #272522 com logo horizontal e área de foco para o tabuleiro.</p>
+            </div>
+
+            <div class="desktop-frame" aria-label="Simulação da barra lateral no desktop">
+              <aside class="desktop-sidebar">
+                <div>
+                  <div class="desktop-sidebar-logo" id="ctx-desktop-logo"></div>
+                  <div class="sidebar-nav">
+                    <div class="sidebar-item is-active">
+                      <span>Puzzles</span>
+                      <span class="sidebar-dot" aria-hidden="true"></span>
+                    </div>
+                    <div class="sidebar-item"><span>Sobrevivência</span></div>
+                    <div class="sidebar-item"><span>Temas táticos</span></div>
+                    <div class="sidebar-item"><span>Histórico</span></div>
+                    <div class="sidebar-item"><span>Configurações</span></div>
+                  </div>
+                </div>
+                <div class="sidebar-footer">
+                  <span>Rating atual</span>
+                  <strong>1842</strong>
+                </div>
+              </aside>
+
+              <div class="desktop-workspace">
+                <div class="desktop-board-box">
+                  <svg viewBox="0 0 160 160" aria-hidden="true">
+                    <rect width="160" height="160" fill="#ebecd0"/>
+                    <g fill="#739552">
+                      <rect x="40" y="0" width="40" height="40"/>
+                      <rect x="120" y="0" width="40" height="40"/>
+                      <rect x="0" y="40" width="40" height="40"/>
+                      <rect x="80" y="40" width="40" height="40"/>
+                      <rect x="40" y="80" width="40" height="40"/>
+                      <rect x="120" y="80" width="40" height="40"/>
+                      <rect x="0" y="120" width="40" height="40"/>
+                      <rect x="80" y="120" width="40" height="40"/>
+                    </g>
+                    <rect x="40" y="120" width="40" height="40" fill="#f5f682" fill-opacity="0.65"/>
+                    <rect x="80" y="40" width="40" height="40" fill="#baca44" fill-opacity="0.72"/>
+                    <g transform="translate(120 0)" fill="#22201d" stroke="#ebecd0" stroke-width="1.2">
+                      <path d="M20 7 V13 M17 10 H23" stroke="#22201d" stroke-width="2.2" stroke-linecap="round"/>
+                      <path d="M12 28 C10 21, 13 15, 20 15 C27 15, 30 21, 28 28 Z"/>
+                      <rect x="11" y="29" width="18" height="4.5" rx="1.5"/>
+                    </g>
+                    <g transform="translate(40 120)" fill="#fbfbf2" stroke="#22201d" stroke-width="1.6" stroke-linejoin="round">
+                      <path d="M9 14 L14 27 H26 L31 14 L25 20 L20 11 L15 20 Z"/>
+                      <rect x="11" y="28.5" width="18" height="4.5" rx="1.5"/>
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="desktop-puzzle-info">
+                  <h4>Sua vez com as brancas</h4>
+                  <p>
+                    Ambiente silencioso sem elementos competindo com o cálculo. A marca permanece discreta na lateral enquanto o verde torneio aparece apenas nas decisões reais do puzzle.
+                  </p>
+                  <div class="feedback-row">
+                    <span class="feedback-tag is-ok">Lance correto (+14)</span>
+                    <span class="feedback-tag is-hint">Dica disponível</span>
+                    <span class="feedback-tag is-err">Tente novamente</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>pchess — Estudo de identidade visual</span>
+    <span>Arquivos vetoriais em <code>brand/pchess-icon.svg</code> e <code>brand/pchess-wordmark.svg</code></span>
+  </footer>
+
+  <script>
+    (function () {
+      var WORDMARK_CHESS =
+        '<g fill="none" stroke="#ebecd0" stroke-linecap="butt">' +
+          '<path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>' +
+          '<path d="M 140.5 11 V 44.2" stroke-width="5"/>' +
+          '<path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>' +
+          '<line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>' +
+          '<path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>' +
+          '<path transform="translate(206.5 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>' +
+          '<path transform="translate(231.0 0)" d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1" stroke-width="4.9"/>' +
+        '</g>';
+
+      var WORDMARK_P =
+        '<rect x="80" y="19.7" width="5" height="32.3" fill="#81b64c"/>' +
+        '<circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#81b64c" stroke-width="5"/>';
+
+      var CONCEPTS = {
+        '1': {
+          icon: function (uid) {
+            return (
+              '<svg viewBox="0 0 64 64" role="img" aria-label="Ícone pchess Conceito 1">' +
+                '<defs><clipPath id="' + uid + '"><rect width="64" height="64" rx="14"/></clipPath></defs>' +
+                '<g clip-path="url(#' + uid + ')">' +
+                  '<rect width="64" height="64" fill="#22201d"/>' +
+                  '<rect x="0" y="0" width="32" height="32" fill="#322f2a"/>' +
+                  '<rect x="32" y="32" width="32" height="32" fill="#322f2a"/>' +
+                '</g>' +
+                '<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>' +
+                '<path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>' +
+                '<rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>' +
+              '</svg>'
+            );
+          },
+          wordmark: function (uid) {
+            return (
+              '<svg viewBox="0 0 248 64" role="img" aria-label="Logo pchess Conceito 1">' +
+                '<defs><clipPath id="' + uid + '"><rect width="64" height="64" rx="14"/></clipPath></defs>' +
+                '<g clip-path="url(#' + uid + ')">' +
+                  '<rect width="64" height="64" fill="#22201d"/>' +
+                  '<rect x="0" y="0" width="32" height="32" fill="#322f2a"/>' +
+                  '<rect x="32" y="32" width="32" height="32" fill="#322f2a"/>' +
+                '</g>' +
+                '<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>' +
+                '<path fill="#81b64c" fill-rule="evenodd" d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"/>' +
+                '<rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>' +
+                WORDMARK_P + WORDMARK_CHESS +
+              '</svg>'
+            );
+          }
+        },
+        '2': {
+          icon: function (uid) {
+            return (
+              '<svg viewBox="0 0 64 64" role="img" aria-label="Ícone pchess Conceito 2">' +
+                '<defs><clipPath id="' + uid + '">' +
+                  '<circle cx="32" cy="16.5" r="8.5"/>' +
+                  '<rect x="21" y="25.8" width="22" height="4.4" rx="2.2"/>' +
+                  '<path d="M 24.5 29.8 C 23.8 36.8, 19.6 43, 15.2 48.2 H 14.5 A 2 2 0 0 0 12.5 50.2 V 53.5 A 2.5 2.5 0 0 0 15 56 H 49 A 2.5 2.5 0 0 0 51.5 53.5 V 50.2 A 2 2 0 0 0 49.5 48.2 H 48.8 C 44.4 43, 40.2 36.8, 39.5 29.8 Z"/>' +
+                '</clipPath></defs>' +
+                '<rect width="64" height="64" rx="14" fill="#23211e"/>' +
+                '<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>' +
+                '<g clip-path="url(#' + uid + ')">' +
+                  '<rect width="64" height="64" fill="#81b64c"/>' +
+                  '<path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>' +
+                  '<path fill="none" stroke="#23211e" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>' +
+                '</g>' +
+              '</svg>'
+            );
+          },
+          wordmark: function (uid) {
+            return (
+              '<svg viewBox="0 0 248 64" role="img" aria-label="Logo pchess Conceito 2">' +
+                '<defs><clipPath id="' + uid + '">' +
+                  '<circle cx="32" cy="16.5" r="8.5"/>' +
+                  '<rect x="21" y="25.8" width="22" height="4.4" rx="2.2"/>' +
+                  '<path d="M 24.5 29.8 C 23.8 36.8, 19.6 43, 15.2 48.2 H 14.5 A 2 2 0 0 0 12.5 50.2 V 53.5 A 2.5 2.5 0 0 0 15 56 H 49 A 2.5 2.5 0 0 0 51.5 53.5 V 50.2 A 2 2 0 0 0 49.5 48.2 H 48.8 C 44.4 43, 40.2 36.8, 39.5 29.8 Z"/>' +
+                '</clipPath></defs>' +
+                '<rect width="64" height="64" rx="14" fill="#23211e"/>' +
+                '<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>' +
+                '<g clip-path="url(#' + uid + ')">' +
+                  '<rect width="64" height="64" fill="#81b64c"/>' +
+                  '<path fill="#ebecd0" d="M 0 0 H 32 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 64 H 0 Z"/>' +
+                  '<path fill="none" stroke="#23211e" stroke-width="2" stroke-linejoin="round" d="M 32 8 V 38.4 L 33.8 37.9 A 4 4 0 1 1 33.8 44.5 L 32 44 V 57"/>' +
+                '</g>' +
+                WORDMARK_P + WORDMARK_CHESS +
+              '</svg>'
+            );
+          }
+        },
+        '3': {
+          icon: function () {
+            return (
+              '<svg viewBox="0 0 64 64" role="img" aria-label="Ícone pchess Conceito 3">' +
+                '<rect width="64" height="64" rx="12" fill="#26784d"/>' +
+                '<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="11.25" fill="none" stroke="#ebecd0" stroke-opacity="0.18" stroke-width="1.5"/>' +
+                '<rect x="17" y="13.5" width="7.2" height="39.5" fill="#ebecd0"/>' +
+                '<circle cx="33.5" cy="27.5" r="11.2" fill="none" stroke="#ebecd0" stroke-width="7.2"/>' +
+              '</svg>'
+            );
+          },
+          wordmark: function () {
+            return (
+              '<svg viewBox="0 0 202 64" role="img" aria-label="Logo pchess Conceito 3">' +
+                '<rect x="0" y="9" width="46" height="46" rx="9" fill="#26784d"/>' +
+                '<rect x="1" y="10" width="44" height="44" rx="8" fill="none" stroke="#ebecd0" stroke-opacity="0.18" stroke-width="1.5"/>' +
+                '<rect x="12.5" y="19.7" width="5" height="29.5" fill="#ebecd0"/>' +
+                '<circle cx="24.5" cy="31.5" r="9.4" fill="none" stroke="#ebecd0" stroke-width="5"/>' +
+                '<g transform="translate(-56 0)">' + WORDMARK_CHESS + '</g>' +
+              '</svg>'
+            );
+          }
+        }
+      };
+
+      var pwaSlot = document.getElementById('ctx-pwa-icon');
+      var mobileSlot = document.getElementById('ctx-mobile-logo');
+      var desktopSlot = document.getElementById('ctx-desktop-logo');
+      var buttons = document.querySelectorAll('.switcher-btn');
+
+      function applyConcept(id) {
+        var entry = CONCEPTS[id] || CONCEPTS['1'];
+        pwaSlot.innerHTML = entry.icon('ctx-pwa-clip-' + id);
+        mobileSlot.innerHTML = entry.wordmark('ctx-mob-clip-' + id);
+        desktopSlot.innerHTML = entry.wordmark('ctx-desk-clip-' + id);
+        for (var i = 0; i < buttons.length; i++) {
+          var isSelected = buttons[i].getAttribute('data-concept') === id;
+          buttons[i].setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        }
+      }
+
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].addEventListener('click', function () {
+          applyConcept(this.getAttribute('data-concept'));
+        });
+      }
+
+      applyConcept('1');
+
+      // Copy hex tokens
+      var swatches = document.querySelectorAll('.swatch-card[data-copy]');
+      for (var j = 0; j < swatches.length; j++) {
+        swatches[j].addEventListener('click', function () {
+          var card = this;
+          var hex = card.getAttribute('data-copy');
+          var hint = card.querySelector('.swatch-copy-hint');
+          var setCopied = function () {
+            if (!hint) return;
+            hint.textContent = 'Copiado';
+            window.setTimeout(function () {
+              hint.textContent = 'Copiar';
+            }, 1400);
+          };
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(hex).then(setCopied, setCopied);
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = hex;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+            setCopied();
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

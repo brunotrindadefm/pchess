@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 64" width="248" height="64" role="img" aria-label="pchess">
+  <title>pchess</title>
+  <defs>
+    <clipPath id="pchess-wm-clip">
+      <rect width="64" height="64" rx="14"/>
+    </clipPath>
+  </defs>
+
+  <!-- Symbol: Tabuleiro + P -->
+  <g>
+    <g clip-path="url(#pchess-wm-clip)">
+      <rect width="64" height="64" fill="#22201d"/>
+      <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+      <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+    </g>
+    <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+    <path
+      fill="#81b64c"
+      fill-rule="evenodd"
+      d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"
+    />
+    <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+  </g>
+
+  <!-- Geometric vector wordmark: pchess -->
+  <g aria-hidden="true">
+    <!-- p (puzzles accent) -->
+    <g>
+      <rect x="80" y="19.7" width="5" height="32.3" fill="#81b64c"/>
+      <circle cx="92.3" cy="32" r="9.8" fill="none" stroke="#81b64c" stroke-width="5"/>
+    </g>
+
+    <!-- chess -->
+    <g fill="none" stroke="#ebecd0" stroke-linecap="butt">
+      <!-- c -->
+      <path d="M 130.22 25.97 A 9.8 9.8 0 1 0 130.22 38.03" stroke-width="5"/>
+      <!-- h -->
+      <path d="M 140.5 11 V 44.2" stroke-width="5"/>
+      <path d="M 140.5 30.95 A 8.75 8.75 0 0 1 158 30.95 V 44.2" stroke-width="5"/>
+      <!-- e -->
+      <line x1="168.8" y1="31.5" x2="191.1" y2="31.5" stroke-width="4.6"/>
+      <path d="M 188.58 32.8 A 9.8 9.8 0 1 0 186.92 37.48" stroke-width="5"/>
+      <!-- s -->
+      <path
+        transform="translate(206.5 0)"
+        d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1"
+        stroke-width="4.9"
+      />
+      <!-- s -->
+      <path
+        transform="translate(231.0 0)"
+        d="M 6.2 24.6 C 4.8 22.8, 2.5 22.1, -0.2 22.1 C -4.2 22.1, -6.4 24.0, -6.4 26.7 C -6.4 29.4, -4.0 30.6, 0.2 31.6 C 4.6 32.6, 7.0 34.0, 7.0 36.9 C 7.0 39.9, 4.3 41.9, -0.3 41.9 C -3.6 41.9, -5.9 40.9, -7.2 39.1"
+        stroke-width="4.9"
+      />
+    </g>
+  </g>
+</svg>

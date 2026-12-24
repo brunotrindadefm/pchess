@@ -1,224 +1,245 @@
-# pchess — Blueprint Técnico do MVP
+# pchess — MVP Technical Blueprint
 
-> Documento executável de arquitetura para o **pchess** (`p` de puzzles): aplicação web/PWA mobile-first de puzzles de xadrez com custo operacional **$0**, hospedada na **Vercel (plano Hobby)** com **Vercel Functions + Turso (libSQL)** para sincronização Celular ↔ PC offline-first, construída sobre ~150.000 puzzles reais da base **Lichess CC0** e pronta para execução paralela por múltiplos workers.
+> Executable architecture document for **pchess** (`p` for puzzles): a zero-cost-tier (**$0**), mobile-first chess puzzle web application and installable PWA hosted on **Vercel (Hobby plan)** with a **single catch-all Vercel Function (`api/[...route].ts`)** and **Vercel Storage → Neon Postgres** for offline-first Mobile ↔ Desktop synchronization, powered by ~150,000 real puzzles from the **Lichess CC0** database and structured for conflict-free parallel worker execution.
+>
+> **Language convention:** All engineering documentation, identifiers, and API contracts are written in **English**. The end-user web UI (labels, navigation, copy, and the 73 tactical theme display names) remains in **Brazilian Portuguese (`pt-BR`)** for the MVP.
 
 ---
 
-## 0. Decisões Arquiteturais & Stack
+## 0. Architectural Decisions & Stack
 
-| Camada | Escolha | Motivo Técnico |
+| Layer | Choice | Technical Rationale |
 |---|---|---|
-| **Frontend** | React 19 + Vite 6 + TypeScript 5.8 + Tailwind CSS v4 | Build estático rápido, tipagem estrita e CSS-first consumindo os tokens de `brand/brand-preview.html` como fonte única de verdade. |
-| **Xadrez & Tabuleiro** | `chess.js` (`^1.1`) + `react-chessboard` (`^5`) | Validação oficial de regras/mate; **atenção:** v5 consolidou props no objeto `options` (`<Chessboard options={...} />`). |
-| **Análise Pós-Puzzle** | `stockfish` (`lite-single` WASM) em Web Worker | ~1,7–2,5 MB comprimido, **sem `SharedArrayBuffer`** e sem headers COOP/COEP; carregamento **lazy** (só ao clicar em *Analisar*). |
-| **Dataset ($0)** | ~150k puzzles Lichess CC0 em shards JSON estáticos | Servido pela borda da **Vercel** com Brotli automático; carga inicial mobile de apenas **~345 KB** (`manifest.json` + 1 bucket). |
-| **Deploy & Backend ($0)** | **Vercel (plano Hobby)** + **Vercel Functions (`/api/...`)** | SPA + 6 funções serverless no mesmo repositório (abaixo do limite de 12 funções do plano Hobby), zero CORS e cookies `HttpOnly` first-party. |
-| **Banco & Sync Offline-First** | **IndexedDB** (escrita imediata) + **Turso (libSQL/SQLite)** | Autenticação simples (Apelido + Senha/PIN, sem obrigar e-mail) com `scrypt` + cookie `HttpOnly`; driver `@libsql/client` usa arquivo SQLite local no dev. Modo visitante funciona 100% offline com migração automática ao criar conta. |
-| **Mobile & PWA** | `vite-plugin-pwa` (Workbox) + layout `100dvh` sem scroll | Instalável no Android/iOS, cache offline dos shards já baixados, `touch-action: none`, auto-avanço opcional e Web Audio destravado no 1º toque. |
-| **Testes** | Vitest (unitário `src/core` + integração `api/` em SQLite local) + Playwright | Validação determinística do motor/API e fluxos touch E2E em `390×844` e `1280×800`. |
+| **Frontend** | React 19 + Vite 6 + TypeScript 5.8 + Tailwind CSS v4 | Fast static builds, strict typing, and CSS-first styling consuming design tokens from `brand/brand-preview.html` as the single source of truth. |
+| **Chess & Board** | `chess.js` (`^1.1`) + `react-chessboard` (`^5`) | Official move/checkmate validation; **note:** v5 consolidated board props into a single `options` object (`<Chessboard options={...} />`). |
+| **Post-Puzzle Analysis** | `stockfish` (`lite-single` WASM) in a Web Worker | ~1.7–2.5 MB compressed, **no `SharedArrayBuffer`** and no COOP/COEP headers; **lazy-loaded** only when the user clicks *Analisar*. Isolated under GPL-3.0 via UCI `postMessage`. |
+| **Dataset ($0)** | ~150k Lichess CC0 puzzles as static JSON shards | Served from the **Vercel Edge Network** with automatic Brotli compression; initial mobile load is only **~345 KB** (`manifest.json` + 1 rating bucket). |
+| **Deploy & Backend ($0)** | **Vercel (Hobby plan)** + single catch-all **`api/[...route].ts`** | One Web `Request`/`Response` Serverless Function handles all 6 logical routes (`/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`), staying well below Hobby tier limits, with zero CORS and first-party `HttpOnly` cookies. Mounted directly as Vite dev middleware and tested directly in Vitest. |
+| **Database & Offline-First Sync** | **IndexedDB** (immediate writes, 4 stores) + **Vercel Storage → Neon Postgres** | Production uses standard **`pg` + `@vercel/functions` (`attachDatabasePool`)** over pooled `POSTGRES_URL` / `DATABASE_URL` (Free tier: 1 GB storage, 100 CU-hours/month, 5 GB egress, scale-to-zero after 5 min with auto wake-up) for 100% standard PostgreSQL portability. Local dev & tests use **`@electric-sql/pglite`** (`devDependency`, dynamically imported ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL`, excluded from Vercel bundles via `excludeFiles`). |
+| **Mobile & PWA** | `vite-plugin-pwa` (Workbox) + zero-scroll `100dvh` layout | Installable on Android/iOS, LRU offline cache for visited shards (`maxEntries: 20`), `touch-action: none`, optional cancellable auto-advance, and first-touch Web Audio unlock. |
+| **Testing** | Vitest (unit `src/core` + API integration against PGlite `memory://`) + Playwright | Deterministic verification of puzzle/sync/auth logic and touch E2E flows at `390×844` (mobile) and `1280×800` (desktop). |
 
-**Recursos do MVP:**
-1. **Ranqueado Ilimitado** (Glicko-2 contínuo com anti-repetição e auto-avanço opcional).
-2. **Puzzle Rush / Sobrevivência** (`3 min`, `5 min`, `Sobrevivência` com 3 vidas).
-3. **Treino por Tema Tático** (todos os **73 temas oficiais Lichess** em 7 categorias PT-BR + faixa de rating).
-4. **Puzzle do Dia + Análise Pós-Puzzle** (calendário determinístico + Stockfish WASM single-thread).
-5. **Revisar Meus Erros (Repetição Espaçada / SRS)** — fila persistida local + nuvem para treinar especificamente os padrões errados.
+### Locked-In Code Review & Simplification Decisions
 
-**Fonte única de verdade visual (`brand/brand-preview.html` → `src/styles/tokens.css`):**
-Na Onda 0, todos os tokens visuais em `src/styles/tokens.css` devem derivar diretamente de `brand/brand-preview.html` (superfícies `#1d1c1a`, `#272522`, `#171614`, `#302d29`; destaque `#81b64c` / `#26784d`; creme `#ebecd0`; texto `#f2f1e8` / `#aba79c`; semânticos `#e5a00d` / `#d9483b`; fontes `Plus Jakarta Sans` e `IBM Plex Mono`) e dos **3 temas de tabuleiro canônicos**:
-- **`clube`** (*Clube Verde*, padrão): casas claras `#ebecd0` / escuras `#739552`
-- **`nogueira`** (*Nogueira*): casas claras `#ecd8b8` / escuras `#a97a54`
-- **`ardosia`** (*Ardósia*): casas claras `#dee3e6` / escuras `#7e96a3`
+The following decisions are authoritative across all implementation waves:
+
+1. **Single Catch-All API Function (`api/[...route].ts`):** Standard Web `Request`/`Response` router serving `/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`. Mounted directly as Vite dev middleware in `vite.config.ts` and invoked directly in Vitest (`tests/api/*`).
+2. **Standard PostgreSQL + Zero-Setup Local PGlite:** Production connects to **Vercel Storage → Neon Postgres** via `pg` + `attachDatabasePool` (`POSTGRES_URL` / `DATABASE_URL`, pooled via PgBouncer). Local dev and tests dynamically import `@electric-sql/pglite` ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` in dev, `memory://` in Vitest), with `@electric-sql/pglite` excluded from Vercel Function bundles in `vercel.json`. Any future migration to self-hosted PostgreSQL requires only swapping `DATABASE_URL`.
+3. **Strict Auth Security & UX Contract:** Nickname `3–20` chars (`^[a-zA-Z0-9_]{3,20}$`); Password/PIN `4–128` chars hashed with `scrypt` + `timingSafeEqual`; `register` accepts `initialRating` (`800 | 1200 | 1600`) and `rememberMe` (`30d` persistent vs session cookie); `auth_attempts` table enforces rate limiting; all API responses include `Cache-Control: no-store`; `POST` routes enforce `Content-Type: application/json` and `Origin`/`Host` validation; `sync/push` caps batches at `<= 500` items; **zero demo accounts or hardcoded demo buttons in production**.
+4. **Simplified Offline-First Sync (No `sync_queue`, No Dual Adapters):** Instead of maintaining a separate `sync_queue` IndexedDB store and dual `LocalOnlyAdapter`/`RemoteSyncAdapter` boilerplate, store a single `lastSyncedAt` epoch-ms watermark per profile and push IndexedDB deltas where `updatedAt > lastSyncedAt` with a **15–30s debounce** (or every ~5 puzzles + `pagehide`/`online`) to preserve Neon Free Tier compute hours (100 CU-hours/month).
+5. **No `TransferModal` or `PC1-...` Codec in MVP:** Portable export codes (`TransferModal` + `CompressionStream` `PC1-...` codec + `#import=` hash routing) are removed from the MVP; 10-second Nickname + Password/PIN account creation with automatic guest migration replaces manual transfer cleanly.
+6. **Cache, Rewrite & Workbox Hygiene:** `/data/manifest.json` and `/data/daily.json` use `Cache-Control: public, max-age=300, stale-while-revalidate=86400` (never `immutable`); Workbox sets `globIgnores: ['data/**', 'engine/**']`, `/api/*` as `NetworkOnly`, and shard LRU capped at `maxEntries: 20`; the SPA rewrite in `vercel.json` excludes `/api/*`, `/data/*`, `/engine/*`, and static files.
+7. **Prototype Location:** Static HTML UI prototypes live in `docs/mocks/` (`docs/mocks/mock-preview.html` and `docs/mocks/mock-auth.html`).
+
+### MVP Feature Set
+
+1. **Ranked Unlimited (*Ranqueado Ilimitado*):** Continuous Glicko-2 rating with anti-repetition and optional cancellable auto-advance.
+2. **Puzzle Rush / Survival (*Puzzle Rush / Sobrevivência*):** `3 min`, `5 min`, and `Sobrevivência` (3 lives).
+3. **Tactical Theme Training (*Treino por Tema Tático*):** All **73 official Lichess themes** grouped into 7 `pt-BR` categories + rating range filter.
+4. **Daily Puzzle + Post-Puzzle Analysis (*Puzzle do Dia + Análise*):** Deterministic calendar + single-threaded Stockfish WASM.
+5. **Spaced Repetition Mistake Review (*Revisar Meus Erros*):** Local + cloud-synced Leitner SRS queue to drill missed patterns.
+
+### Visual Single Source of Truth (`brand/brand-preview.html` → `src/styles/tokens.css`)
+
+In Wave 0, every visual token in `src/styles/tokens.css` derives directly from `brand/brand-preview.html`:
+- **Surfaces:** `#1d1c1a`, `#272522`, `#171614`, `#302d29`
+- **Accent:** `#81b64c` / `#26784d`
+- **Cream:** `#ebecd0`
+- **Text:** `#f2f1e8` / `#aba79c`
+- **Semantics:** `#e5a00d` (warning/streak) / `#d9483b` (error/wrong move)
+- **Typography:** `Plus Jakarta Sans` (UI) and `IBM Plex Mono` (ratings, clocks, UCI/SAN, evaluations)
+- **3 Canonical Board Themes:**
+  - **`clube`** (*Clube Verde*, default): light `#ebecd0` / dark `#739552`
+  - **`nogueira`** (*Nogueira*): light `#ecd8b8` / dark `#a97a54`
+  - **`ardosia`** (*Ardósia*): light `#dee3e6` / dark `#7e96a3`
 
 ---
 
-## 1. Estrutura de Pastas do Repositório
+## 1. Repository Folder Structure
 
 ```text
 chess-puzzles/
-├── brand/                             # Identidade visual e tokens (fonte única de verdade; não editar por workers de código)
-├── mock-preview.html                  # Protótipo visual de jogo (não editar por workers de código)
-├── mock-auth.html                     # Protótipo visual de Entrar / Criar conta / Visitante (não editar por workers de código)
-├── vercel.json                        # Rewrites SPA (preservando /api/*) e Cache-Control imutável para /data/*
+├── .env.example                       # Optional DATABASE_URL / POSTGRES_URL template
+├── vercel.json                        # SPA rewrite (excluding /api, /data, /engine, files), Cache-Control, excludeFiles
+├── brand/                             # Visual identity & tokens (single source of truth; do not modify in feature waves)
+│   ├── brand-preview.html
+│   ├── pchess-icon.svg
+│   └── pchess-wordmark.svg
 ├── docs/
-│   └── architecture.md                # Este blueprint
-├── api/                               # Vercel Functions (Node 24, 6 endpoints HTTP + helpers internos _lib/)
-│   ├── _lib/                          # Prefixo "_" não vira endpoint na Vercel
-│   │   ├── db.ts                      # @libsql/client (Turso em produção | file:./.local/pchess.db em dev/testes)
-│   │   ├── schema.sql                 # DDL idempotente (users, sessions, profiles, seen_puzzles, mistake_queue)
-│   │   ├── auth.ts                    # Hash scrypt (Node crypto) + timingSafeEqual + cookie HttpOnly de sessão
-│   │   └── merge.ts                   # Merge determinístico offline-first entre cliente e servidor
-│   ├── auth/
-│   │   ├── register.ts                # POST /api/auth/register (Apelido + Senha/PIN + migração automática de visitante)
-│   │   ├── login.ts                   # POST /api/auth/login (valida credenciais, emite cookie HttpOnly)
-│   │   ├── logout.ts                  # POST /api/auth/logout (revoga sessão e limpa cookie)
-│   │   └── me.ts                      # GET  /api/auth/me (estado da sessão + perfil resumido)
-│   └── sync/
-│       ├── pull.ts                    # GET  /api/sync/pull?since=<ms> (snapshot + deltas seen_puzzles e mistake_queue)
-│       └── push.ts                    # POST /api/sync/push (envia lote offline-first e devolve estado consolidado)
+│   ├── architecture.md                # This blueprint
+│   └── mocks/
+│       ├── mock-preview.html          # Gameplay UI prototype (read-only reference)
+│       └── mock-auth.html             # Sign in / Register / Guest UI prototype (read-only reference)
+├── api/                               # Single Vercel Function + private _lib/ helpers (Node 24)
+│   ├── [...route].ts                  # Catch-all Web Request/Response router (/api/auth/* and /api/sync/*)
+│   └── _lib/                          # "_" prefix is not exposed as a Vercel endpoint
+│       ├── db.ts                      # pg + attachDatabasePool (prod) | dynamic @electric-sql/pglite (local dev/tests)
+│       ├── schema.sql                 # Idempotent PostgreSQL DDL (users, sessions, profiles, seen_puzzles, mistake_queue, auth_attempts)
+│       ├── auth.ts                    # scrypt + timingSafeEqual, HttpOnly cookies, Origin/Host checks, rate limiting
+│       └── merge.ts                   # Deterministic offline-first client <-> server conflict resolution
 ├── scripts/
-│   ├── copy-stockfish.mjs             # Copia stockfish-*-lite-single.{js,wasm} de node_modules para public/engine/
+│   ├── copy-stockfish.mjs             # Copies stockfish-*-lite-single.{js,wasm} from node_modules to public/engine/
 │   └── etl/
-│       ├── build-dataset.mjs          # Pipeline ETL streaming em Node 24 (Zstd nativo)
-│       ├── themes-catalog.json        # Fonte única de verdade dos 73 temas Lichess (categorias + PT-BR)
-│       └── verify-dataset.mjs         # Valida integridade, 73 temas, cotas, distribuição e tamanho dos shards
+│       ├── build-dataset.mjs          # Streaming Node 24 ETL pipeline (native Zstd)
+│       ├── themes-catalog.json        # Single source of truth for all 73 official Lichess themes (categories + PT-BR labels)
+│       └── verify-dataset.mjs         # Validates integrity, 73 themes, quotas, rating distribution, and size budgets
 ├── public/
-│   ├── manifest.webmanifest           # Manifesto PWA (standalone, ícones, theme_color #1d1c1a)
+│   ├── manifest.webmanifest           # PWA manifest (standalone, icons, theme_color #1d1c1a)
 │   ├── icons/                         # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
-│   ├── engine/                        # stockfish-lite-single.js + stockfish-lite-single.wasm (gitignored, copiado no build)
-│   └── data/                          # Shards gerados pelo ETL (produção via CDN; --sample para dev local)
-│       ├── manifest.json              # Versão, dicionário de 73 temas (0..72), contagem e hashes dos shards
-│       ├── daily.json                 # 730 puzzles (2 anos) para o Puzzle do Dia
+│   ├── engine/                        # stockfish-lite-single.js + stockfish-lite-single.wasm (gitignored, copied on build)
+│   └── data/                          # ETL-generated static shards (CDN in prod; --sample for local dev)
+│       ├── manifest.json              # Dataset version, 73-theme dictionary (0..72), shard counts & hashes
+│       ├── daily.json                 # 730 puzzles (2 years) for Daily Puzzle
 │       ├── buckets/
 │       │   ├── r_400.json             # Rating 0–499
 │       │   ├── r_500.json             # Rating 500–599
 │       │   ├── ...
-│       │   └── r_2800.json            # Rating 2800+ (total: 25 arquivos)
+│       │   └── r_2800.json            # Rating 2800+ (total: 25 files)
 │       └── themes/
-│           ├── fork.json              # Até 3.000 puzzles estratificados por rating
-│           └── ...                    # 73 arquivos (1 por tema oficial Lichess)
+│           ├── fork.json              # Up to 3,000 rating-stratified puzzles
+│           └── ...                    # 73 files (1 per official Lichess theme)
 ├── src/
-│   ├── main.tsx                       # Bootstrap React + registro do Service Worker PWA
-│   ├── App.tsx                        # Shell + roteamento de abas/modos + import por hash (#import=...)
+│   ├── main.tsx                       # React bootstrap + PWA Service Worker registration
+│   ├── App.tsx                        # App shell + mode/tab routing
 │   ├── styles/
-│   │   ├── tokens.css                 # Variáveis CSS canônicas copiadas de brand/brand-preview.html
-│   │   └── globals.css                # Tailwind v4 + utilitários dvh, safe-area e touch-action
-│   ├── types/                         # Contratos puros compartilhados entre frontend, core e api/
+│   │   ├── tokens.css                 # Canonical CSS variables copied from brand/brand-preview.html
+│   │   └── globals.css                # Tailwind v4 + dvh, safe-area, and touch-action utilities
+│   ├── types/                         # Pure TypeScript contracts shared across frontend, core, and api/
 │   │   ├── puzzle.ts                  # Puzzle, CompactPuzzleRow, DatasetManifest, ThemeCatalogEntry
-│   │   ├── profile.ts                 # BoardTheme, PlayerProfile, GlickoRating, RushRecords, MistakeEntry, BackupPayload
+│   │   ├── profile.ts                 # BoardTheme, PlayerProfile, GlickoRating, RushRecords, MistakeEntry
 │   │   ├── session.ts                 # PuzzlePhase, PuzzleSessionState, PuzzleAttempt, RushConfig
-│   │   ├── auth.ts                    # AuthUser, AuthState, SyncPullResponse, SyncPushPayload
+│   │   ├── auth.ts                    # InitialRating, AuthUser, AuthState, RegisterRequest, LoginRequest, SyncPushPayload, SyncPullResponse
 │   │   └── engine.ts                  # EngineEval, EngineLine, StockfishState
-│   ├── core/                          # Lógica 100% pura (ZERO imports de React, DOM ou IndexedDB)
-│   │   ├── glicko2.ts                 # Cálculo Glicko-2 (rating, RD, volatility)
-│   │   ├── puzzle-machine.ts          # Máquina de estados + validação chess.js + exceção mate-em-1
-│   │   ├── selector.ts                # Permutação determinística bijetiva, cursores e filtro anti-repetição
-│   │   ├── srs.ts                     # Repetição espaçada Leitner (caixas 0..4) para "Revisar meus erros"
-│   │   ├── rush-engine.ts             # Curva de rating do Rush, cronômetro e regra de 3 vidas
-│   │   ├── daily.ts                   # Mapeamento determinístico de data local YYYY-MM-DD -> daily.json
-│   │   ├── themes.ts                  # Acesso tipado ao catálogo PT-BR (73 temas em 7 categorias)
-│   │   └── codec.ts                   # Hidratação de CompactPuzzleRow + compressão/Base64URL de backup PC1
-│   ├── storage/                       # Persistência local offline-first + sincronização com /api/*
-│   │   ├── db.ts                      # Wrapper IndexedDB (pchess_db) com fallback gracioso para localStorage
-│   │   ├── profile-store.ts           # CRUD de perfis locais, fila de erros, perfil ativo e merge visitante->conta
-│   │   ├── shard-loader.ts            # Fetch com cache em memória, dedup de requests e pré-carga de buckets
-│   │   └── sync-adapter.ts            # Interface ProfileSyncAdapter + LocalOnlyAdapter + RemoteSyncAdapter (Vercel/Turso)
+│   ├── core/                          # 100% pure domain logic (ZERO imports of React, DOM, or IndexedDB)
+│   │   ├── glicko2.ts                 # Glicko-2 rating update (rating, RD, volatility)
+│   │   ├── puzzle-machine.ts          # State machine + chess.js validation + mate-in-1 exception
+│   │   ├── selector.ts                # Bijective deterministic permutation, cursors, and anti-repetition filter
+│   │   ├── srs.ts                     # Leitner spaced repetition (boxes 0..4) for Mistake Review
+│   │   ├── rush-engine.ts             # Rush difficulty curve, timer, and 3-lives rule
+│   │   ├── daily.ts                   # Deterministic local YYYY-MM-DD -> daily.json mapping
+│   │   ├── themes.ts                  # Typed access to the 73-theme PT-BR catalog (7 categories)
+│   │   └── codec.ts                   # Hydration of CompactPuzzleRow -> Puzzle (no PC1 backup codec in MVP)
+│   ├── storage/                       # Local offline-first persistence + PostgreSQL delta sync
+│   │   ├── db.ts                      # IndexedDB wrapper (pchess_db: 4 stores) with graceful localStorage fallback
+│   │   ├── profile-store.ts           # Profile CRUD, lastSyncedAt watermark, delta queries, mistake queue, guest migration
+│   │   ├── shard-loader.ts            # Fetch with in-memory cache, request deduplication, and bucket prefetching
+│   │   └── sync-client.ts             # Debounced delta sync (updatedAt > lastSyncedAt) with /api/sync/{pull,push}
 │   ├── workers/
-│   │   ├── stockfish.worker.ts        # Web Worker UCI dedicado para stockfish-lite-single
-│   │   └── stockfish-client.ts        # Cliente assíncrono com cancelamento, debounce e throttling de UCI info
+│   │   ├── stockfish.worker.ts        # Dedicated UCI Web Worker for stockfish-lite-single
+│   │   └── stockfish-client.ts        # Async client with cancellation, debounce, and UCI info throttling
 │   ├── audio/
-│   │   └── sound-manager.ts           # Sintetizador Web Audio (0 KB) + unlock automático no 1º toque iOS/Android
+│   │   └── sound-manager.ts           # Zero-asset Web Audio synthesizer + first-touch iOS/Android unlock
 │   ├── hooks/
-│   │   ├── useAuth.ts                 # Sessão (Entrar / Criar conta / Visitante / Logout) + migração automática
-│   │   ├── useProfile.ts              # Contexto do perfil ativo, preferências (boardTheme, autoAdvance) e sync status
-│   │   ├── usePuzzleSession.ts        # Integra puzzle-machine + auto-avanço + som + Glicko + SRS + storage
-│   │   ├── useStockfish.ts            # Hook lazy para análise pós-puzzle (MultiPV=2)
-│   │   └── usePwaInstall.ts           # Captura beforeinstallprompt + detecção iOS Safari standalone
+│   │   ├── useAuth.ts                 # Session lifecycle (Sign In / Register / Guest / Logout) + guest migration
+│   │   ├── useProfile.ts              # Active profile context, preferences (boardTheme, autoAdvance), sync status
+│   │   ├── usePuzzleSession.ts        # Integrates puzzle-machine + auto-advance + sound + Glicko + SRS + storage
+│   │   ├── useStockfish.ts            # Lazy hook for post-puzzle analysis (MultiPV=2)
+│   │   └── usePwaInstall.ts           # Captures beforeinstallprompt + iOS Safari standalone detection
 │   ├── components/
 │   │   ├── layout/
-│   │   │   ├── AppShell.tsx           # Sidebar rail (desktop) + BottomNav (mobile) + header + indicador sync/erros
-│   │   │   └── BottomNav.tsx          # Navegação inferior para polegar + env(safe-area-inset-bottom)
+│   │   │   ├── AppShell.tsx           # Sidebar rail (desktop) + BottomNav (mobile) + header + sync/mistakes chip
+│   │   │   └── BottomNav.tsx          # Thumb-zone bottom navigation + env(safe-area-inset-bottom)
 │   │   ├── auth/
-│   │   │   └── AuthModal.tsx          # Entrar / Criar conta (Apelido + Senha/PIN) / Continuar como visitante
+│   │   │   └── AuthModal.tsx          # Sign In / Create Account (Nickname, Password/PIN, initialRating, rememberMe) / Guest
 │   │   ├── board/
-│   │   │   ├── PuzzleBoard.tsx        # Wrapper react-chessboard v5 (drag + tap-to-move, setas, touch-action: none)
-│   │   │   ├── EvalBar.tsx            # Barra de avaliação (vertical no desktop / horizontal fina no mobile)
-│   │   │   └── PromotionModal.tsx     # Seletor de promoção mobile-friendly (D, T, B, C)
+│   │   │   ├── PuzzleBoard.tsx        # react-chessboard v5 wrapper (drag + tap-to-move, arrows, touch-action: none)
+│   │   │   ├── EvalBar.tsx            # Evaluation bar (vertical on desktop / slim horizontal on mobile)
+│   │   │   └── PromotionModal.tsx     # Mobile-friendly promotion picker (D, T, B, C)
 │   │   ├── analysis/
-│   │   │   └── AnalysisDrawer.tsx     # Painel pós-puzzle: MultiPV=2, navegação de lances, "Tentar novamente"
+│   │   │   └── AnalysisDrawer.tsx     # Post-puzzle panel: MultiPV=2, move navigation, "Tentar novamente"
 │   │   └── profile/
-│   │       ├── ProfileModal.tsx       # Conta/visitante, seletor de tema (Clube/Nogueira/Ardósia), toggle auto-avanço, som
-│   │       └── TransferModal.tsx      # Backup opcional por código curto ou link #import=... (visitantes/export)
+│   │       └── ProfileModal.tsx       # Account/guest status, board theme picker (Clube/Nogueira/Ardósia), auto-advance, sound
 │   └── features/
-│       ├── ranked/RankedView.tsx      # Modo 1: Ranqueado ilimitado (Glicko-2, streak, delta, auto-avanço)
-│       ├── rush/RushView.tsx          # Modo 2: Rush 3m / 5m / Sobrevivência (3 vidas)
-│       ├── themes/ThemesView.tsx      # Modo 3: Catálogo PT-BR (73 temas) + faixa de rating + atalho Revisar Erros
-│       ├── daily/DailyView.tsx        # Modo 4: Puzzle do Dia + histórico recente + compartilhamento
-│       └── review/ReviewView.tsx      # Modo 5: Revisar meus erros (Repetição Espaçada Leitner)
+│       ├── ranked/RankedView.tsx      # Mode 1: Unlimited Ranked (Glicko-2, streak, delta, auto-advance)
+│       ├── rush/RushView.tsx          # Mode 2: Rush 3m / 5m / Survival (3 lives)
+│       ├── themes/ThemesView.tsx      # Mode 3: 73-theme PT-BR catalog + rating range + Mistake Review card
+│       ├── daily/DailyView.tsx        # Mode 4: Daily Puzzle + 30-day history + share
+│       └── review/ReviewView.tsx      # Mode 5: Mistake Review (Leitner Spaced Repetition)
 └── tests/
-    ├── fixtures/sample-data/          # Micro-dataset determinístico (~500 puzzles) versionado para CI/testes
-    ├── unit/                          # Vitest: glicko2, puzzle-machine, selector, srs, rush-engine, codec
-    ├── api/                           # Vitest: auth (register/login/logout/me) + sync (pull/push/merge) em SQLite local
-    └── e2e/                           # Playwright: fluxos críticos em mobile (390×844) e desktop (1280×800)
+    ├── fixtures/sample-data/          # Deterministic micro-dataset (~500 puzzles) versioned for CI/tests
+    ├── unit/                          # Vitest: glicko2, puzzle-machine, selector, srs, rush-engine, codec, storage
+    ├── api/                           # Vitest: api/[...route].ts auth & sync integration tests on PGlite memory://
+    └── e2e/                           # Playwright: critical flows on mobile (390×844) and desktop (1280×800)
 ```
 
-**Fronteira de dependências (DAG estrito):**
+**Strict Dependency DAG:**
 `types/` ← `core/` ← `{storage/, workers/, audio/}` ← `hooks/` ← `{components/, features/}`.
-`api/` importa apenas `node:crypto`, `@libsql/client` e tipos puros de `src/types/`. Nenhum arquivo em `src/core/` pode importar `react`, `window`, `document` ou `indexedDB`.
+`api/` imports only Node built-ins (`node:crypto`, `node:fs`, `node:path`), `pg`, `@vercel/functions`, dev-only dynamic `@electric-sql/pglite`, and pure types from `src/types/`. No file in `src/core/` may import `react`, `window`, `document`, or `indexedDB`.
 
 ---
 
-## 2. Pipeline ETL da Base Lichess CC0 (`lichess_db_puzzle.csv.zst`)
+## 2. Lichess CC0 Dataset ETL Pipeline (`lichess_db_puzzle.csv.zst`)
 
-### 2.1 Runtime & Execução Offline
+### 2.1 Runtime & Offline Execution
 
-Ambas as runtimes verificadas nesta máquina suportam **Zstd nativamente sem binários externos**:
-- **Primário (recomendado):** **Node.js `v24.15.0`** via `node:zlib.createZstdDecompress()` + `node:readline` em streaming (mesmo ecossistema JS/TS do projeto e compartilha `themes-catalog.json`).
-- **Alternativa equivalente:** **Python `3.14.5`** via `compression.zstd.open()` (PEP 784).
+Both runtimes available on the development host support **native Zstd decompression with zero external binaries**:
+- **Primary (recommended):** **Node.js `v24+`** via `node:zlib.createZstdDecompress()` + streaming `node:readline` (same JS/TS ecosystem and shares `themes-catalog.json`).
+- **Equivalent fallback:** **Python `3.14+`** via `compression.zstd.open()` (PEP 784).
 
 ```bash
-# Produção (~150k puzzles a partir do dump oficial CC0):
+# Production (~150k puzzles from the official Lichess CC0 dump):
 node scripts/etl/build-dataset.mjs --input ./lichess_db_puzzle.csv.zst --out ./public/data --seed 20260401
 
-# Desenvolvimento / CI (~500 puzzles sem precisar baixar 300 MB):
-node scripts/etl/build-dataset.mjs --sample --out ./public/data
+# Local development / CI (~500 deterministic puzzles, no 300 MB download needed):
+pnpm etl:sample
+# equivalent to: node scripts/etl/build-dataset.mjs --sample --out ./public/data
 
-# Validação de integridade, 73 temas e orçamento de tamanho:
+# Integrity, 73-theme coverage, and size budget validation:
 node scripts/etl/verify-dataset.mjs --dir ./public/data
 ```
 
-**Schema de entrada (`lichess_db_puzzle.csv.zst`):**
+**Input CSV schema (`lichess_db_puzzle.csv.zst`):**
 `PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags`
-(O script detecta e pula automaticamente a linha de cabeçalho se começar com `PuzzleId,`).
+(The ETL script automatically detects and skips the header row when it starts with `PuzzleId,`).
 
-### 2.2 Critérios de Curadoria & Estratificação (~150.000 Puzzles)
+### 2.2 Curation & Stratification Criteria (~150,000 Puzzles)
 
-O pipeline lê o stream `.csv.zst` em streaming mantendo **pico de RAM ≤ 250 MB** (nunca carrega os ~5 milhões de linhas em memória):
+The pipeline streams the `.csv.zst` archive while staying under **≤ 250 MB peak RAM** (never loading all ~5M rows into memory):
 
-1. **Validação estrutural:** `moves = Moves.split(' ')` com `moves.length >= 2 && moves.length % 2 === 0`; `FEN` com 6 campos válidos; `Themes` contendo ao menos 1 tema reconhecido.
-2. **Filtros de qualidade em 3 tiers (relaxamento só quando faltar cota em caudas/temas raros):**
-   - **Tier 1 (padrão):** `Popularity >= 85`, `NbPlays >= 100`, `RatingDeviation <= 85`.
-   - **Tier 2 (fallback para buckets `<600` / `>=2600` ou temas raros):** `Popularity >= 75`, `NbPlays >= 50`, `RatingDeviation <= 100`.
-   - **Tier 3 (último recurso para temas raríssimos, ex. `killBoxMate`, `vukovicMate`, `epauletteMate`, `underPromotion`):** `Popularity >= 60`, `NbPlays >= 25`, `RatingDeviation <= 120`.
-3. **Estratificação em 25 buckets de 100 pontos (`r_400` a `r_2800`):**
-   - Chave do bucket: `bucket = Math.min(2800, Math.max(400, Math.floor(rating / 100) * 100))` → `r_${bucket}`.
-   - Seleção dentro de cada bucket prioriza `Tier 1` ordenado por score de qualidade (`Popularity * 2 + Math.log10(NbPlays) * 10 - RD * 0.2`) com desempate via hash determinístico `sha256(seed + PuzzleId)` para reprodutibilidade:
+1. **Structural validation:** `moves = Moves.split(' ')` with `moves.length >= 2 && moves.length % 2 === 0`; valid 6-field `FEN`; `Themes` contains at least 1 recognized official slug.
+2. **3-tier quality filtering (tiers relax only when tail buckets or rare themes fall short of quota):**
+   - **Tier 1 (default):** `Popularity >= 85`, `NbPlays >= 100`, `RatingDeviation <= 85`.
+   - **Tier 2 (fallback for `<600` / `>=2600` buckets or rare themes):** `Popularity >= 75`, `NbPlays >= 50`, `RatingDeviation <= 100`.
+   - **Tier 3 (last resort for ultra-rare themes such as `killBoxMate`, `vukovicMate`, `epauletteMate`, `underPromotion`):** `Popularity >= 60`, `NbPlays >= 25`, `RatingDeviation <= 120`.
+3. **Stratification across 25 rating buckets of 100 points (`r_400` through `r_2800`):**
+   - Bucket key: `bucket = Math.min(2800, Math.max(400, Math.floor(rating / 100) * 100))` → `r_${bucket}`.
+   - Within each bucket, candidates are ranked by Tier then quality score (`Popularity * 2 + Math.log10(NbPlays) * 10 - RD * 0.2`) with deterministic tie-breaking via `sha256(seed + PuzzleId)` for full reproducibility:
 
-| Buckets | Faixa de Rating | Cotas por Bucket | Subtotal | Papel no Produto |
+| Buckets | Rating Range | Quota / Bucket | Subtotal | Product Role |
 |---|---|---:|---:|---|
-| `r_400`, `r_500` | `0–599` | 2.500 | 5.000 | Iniciantes + aquecimento do Puzzle Rush |
-| `r_600`, `r_700` | `600–799` | 4.500 | 9.000 | Rampa inicial do Rush e base iniciante |
-| `r_800` .. `r_2100` (14 buckets) | `800–2199` | 8.000 | 112.000 | Núcleo de 95% dos jogadores ranqueados |
-| `r_2200`, `r_2300` | `2200–2399` | 6.000 | 12.000 | Jogadores avançados / Rush avançado |
-| `r_2400`, `r_2500` | `2400–2599` | 4.000 | 8.000 | Nível mestre / cauda alta do Rush |
-| `r_2600`, `r_2700` | `2600–2799` | 1.500 | 3.000 | Desafios de elite |
-| `r_2800` | `2800+` | 1.000 | 1.000 | Teto extremo |
-| **Total (25 shards)** | **400–2800+** | — | **150.000** | **Corpus canônico sem duplicatas** |
+| `r_400`, `r_500` | `0–599` | 2,500 | 5,000 | Beginners + Puzzle Rush warm-up |
+| `r_600`, `r_700` | `600–799` | 4,500 | 9,000 | Early Rush ramp and novice pool |
+| `r_800` .. `r_2100` (14 buckets) | `800–2199` | 8,000 | 112,000 | Core pool covering 95% of ranked players |
+| `r_2200`, `r_2300` | `2200–2399` | 6,000 | 12,000 | Advanced players / deep Rush runs |
+| `r_2400`, `r_2500` | `2400–2599` | 4,000 | 8,000 | Master tier / high Rush tail |
+| `r_2600`, `r_2700` | `2600–2799` | 1,500 | 3,000 | Elite challenges |
+| `r_2800` | `2800+` | 1,000 | 1,000 | Extreme ceiling |
+| **Total (25 shards)** | **400–2800+** | — | **150,000** | **Canonical deduplicated corpus** |
 
-4. **Cobertura mínima dos 73 temas Lichess:**
-   - Todo tema oficial tem piso garantido de `min(400, disponíveis_no_dump)` puzzles no corpus canônico (estratificados por rating). Se um tema ficar abaixo do piso após o preenchimento dos buckets, os puzzles extras do tema substituem os de menor prioridade nos respectivos buckets (mantendo 150k IDs únicos).
-   - Os 73 shards `public/data/themes/{slug}.json` são **visões por tema** geradas a partir do corpus de 150k, limitadas a no máximo **3.000 puzzles/tema** (estratificados por rating e ordenados por `rating ASC, id ASC` para fatiamento O(log N) por faixa de rating no cliente).
-5. **Seleção do `daily.json`:**
-   - **730 puzzles** (2 anos de cobertura contínua), `Rating` entre `1100` e `2000`, `Popularity >= 95`, `NbPlays >= 1000`, sem repetir o mesmo tema tático principal em dias consecutivos.
+4. **Guaranteed minimum coverage across all 73 official themes:**
+   - Every official theme has a guaranteed floor of `min(400, available_in_dump)` rating-stratified puzzles in the canonical corpus. If any theme falls below its floor after bucket selection, extra puzzles for that theme replace the lowest-priority puzzles in their corresponding buckets (preserving exactly 150k unique IDs).
+   - The 73 `public/data/themes/{slug}.json` files are **theme views** generated from the 150k corpus, capped at **3,000 puzzles/theme** (rating-stratified and sorted by `rating ASC, id ASC` for O(log N) binary-search slicing by rating range on the client).
+5. **Daily puzzle selection (`daily.json`):**
+   - **730 puzzles** (2 full years), `Rating` in `1100..2000`, `Popularity >= 95`, `NbPlays >= 1000`, without repeating the primary tactical theme on consecutive days.
 
-### 2.3 Formato Compacto dos Shards Estáticos
+### 2.3 Compact Static Shard Format
 
-Cada puzzle é serializado como uma tupla posicional (`CompactPuzzleRow`), economizando ~42% em relação a objetos JSON verbosos:
+Each puzzle is serialized as a positional tuple (`CompactPuzzleRow`), saving ~42% over verbose JSON objects:
 
 ```ts
 // [id, fen, moves, rating, rd, themeIds, gameRef]
 type CompactPuzzleRow = [
-  string,   // 0: PuzzleId (5 chars, ex: "00sHx")
-  string,   // 1: FEN ANTES do lance de preparação do oponente
-  string,   // 2: UCI separados por espaço (moves[0] = oponente, moves[1] = jogador...)
-  number,   // 3: Rating inteiro
-  number,   // 4: RatingDeviation inteiro
-  number[], // 5: Índices numéricos 0..72 referenciando manifest.json#themes
-  string    // 6: Sufixo relativo do GameUrl sem "https://lichess.org/" (ex: "yyznMorx/black#34")
+  string,   // 0: PuzzleId (5 chars, e.g. "00sHx")
+  string,   // 1: FEN BEFORE the opponent's setup move
+  string,   // 2: Space-separated UCI moves (moves[0] = opponent setup, moves[1] = player reply, ...)
+  number,   // 3: Integer rating
+  number,   // 4: Integer RatingDeviation
+  number[], // 5: Numeric theme indexes 0..72 referencing manifest.json#themes
+  string    // 6: Relative GameUrl suffix without "https://lichess.org/" (e.g. "yyznMorx/black#34")
 ];
 ```
 
-**Exemplos dos arquivos em `public/data/`:**
+**Sample files under `public/data/`:**
 
 - `public/data/manifest.json`:
 ```json
@@ -237,7 +258,7 @@ type CompactPuzzleRow = [
   "daily": { "epochDate": "2026-01-01", "count": 730, "bytes": 106000 }
 }
 ```
-- `public/data/buckets/r_1200.json` *(ordenado por `id ASC` para estabilidade do cursor)*:
+- `public/data/buckets/r_1200.json` *(sorted by `id ASC` for cursor stability)*:
 ```json
 {
   "v": "2026-04-v1",
@@ -247,7 +268,7 @@ type CompactPuzzleRow = [
   ]
 }
 ```
-- `public/data/themes/fork.json` *(ordenado por `rating ASC, id ASC` para busca binária de faixa)*:
+- `public/data/themes/fork.json` *(sorted by `rating ASC, id ASC` for binary-search rating slicing)*:
 ```json
 {
   "v": "2026-04-v1",
@@ -268,42 +289,42 @@ type CompactPuzzleRow = [
 }
 ```
 
-### 2.4 Orçamento de Tamanho (JSON Bruto vs. Brotli na Vercel Edge)
+### 2.4 Size Budget (Raw JSON vs. Brotli on Vercel Edge)
 
-Os shards ficam como `.json` limpos em `public/data/`; a **Vercel Edge Network** aplica **Brotli (`Content-Encoding: br`) automaticamente** sem exigir descompressão manual em JS (~145 bytes/tupla bruto; ~42 bytes/tupla em Brotli):
+Shards are stored as plain `.json` in `public/data/`; the **Vercel Edge Network** applies **Brotli (`Content-Encoding: br`) automatically** without requiring client-side JS decompression (~145 bytes/row raw; ~42 bytes/row Brotli):
 
-| Artefato | Quantidade | Tamanho Bruto (JSON) | Transferido (Brotli CDN) |
+| Artifact | File Count | Raw Size (JSON) | Transferred (Brotli CDN) |
 |---|---:|---:|---:|
-| `manifest.json` | 1 arquivo | ~8 KB | **~2,5 KB** |
-| `daily.json` (730 puzzles) | 1 arquivo | ~106 KB | **~32 KB** |
-| 1 bucket típico (`r_1200.json`, 8k puzzles) | 1 arquivo | ~1,16 MB | **~340 KB** |
-| Todos os buckets (`r_400`..`r_2800`, 150k puzzles) | 25 arquivos | ~21,8 MB | **~6,3 MB** |
-| 1 tema cheio (`fork.json`, teto 3k puzzles) | 1 arquivo | ~435 KB | **~125 KB** |
-| Todos os temas (73 arquivos, média ~1,5k/tema) | 73 arquivos | ~15,9 MB | **~4,6 MB** |
-| **Total estático do dataset (100 arquivos)** | **100 arquivos** | **~37,8 MB** | **~10,9 MB** |
-| **Payload inicial para começar a jogar no celular** | `manifest` + 1 bucket | ~1,17 MB | **~345 KB** |
+| `manifest.json` | 1 file | ~8 KB | **~2.5 KB** |
+| `daily.json` (730 puzzles) | 1 file | ~106 KB | **~32 KB** |
+| 1 typical bucket (`r_1200.json`, 8k puzzles) | 1 file | ~1.16 MB | **~340 KB** |
+| All buckets (`r_400`..`r_2800`, 150k puzzles) | 25 files | ~21.8 MB | **~6.3 MB** |
+| 1 full theme (`fork.json`, 3k puzzle cap) | 1 file | ~435 KB | **~125 KB** |
+| All themes (73 files, avg ~1.5k/theme) | 73 files | ~15.9 MB | **~4.6 MB** |
+| **Total static dataset (100 files)** | **100 files** | **~37.8 MB** | **~10.9 MB** |
+| **Initial mobile payload to start playing** | `manifest` + 1 bucket | ~1.17 MB | **~345 KB** |
 
-> O payload inicial mobile soma `~2,5 KB` (`manifest.json`) + `~340 KB` (1 bucket típico) = **~345 KB** (incluindo cabeçalhos HTTP). O total de ~37,8 MB cabe com folga no deploy estático do plano Hobby da Vercel, e o parse de 1,16 MB JSON leva ~12 ms em smartphones intermediários.
+> The initial mobile load totals `~2.5 KB` (`manifest.json`) + `~340 KB` (1 typical bucket) = **~345 KB** (including HTTP headers). The ~37.8 MB static footprint fits comfortably within Vercel Hobby static deployment limits, and parsing a 1.16 MB JSON shard takes ~12 ms on mid-range smartphones.
 
-### 2.5 Taxonomia Completa dos 73 Temas Oficiais Lichess em PT-BR (`scripts/etl/themes-catalog.json`)
+### 2.5 Complete Taxonomy of All 73 Official Lichess Themes (`scripts/etl/themes-catalog.json`)
 
-Listagem exata dos **73 slugs oficiais** presentes em `lichess-org/lila/translation/source/puzzleTheme.xml` (excluindo chaves de UI não presentes no CSV: `mix`, `playerGames`, `promotePawnToQueenRookOrMinor`, `puzzleDownloadInformation`), agrupados em **7 categorias em PT-BR** (`23 + 25 + 3 + 6 + 5 + 4 + 7 = 73`):
+Verified exact listing of all **73 official theme slugs** from `lichess-org/lila/translation/source/puzzleTheme.xml` (excluding UI-only keys absent from the CSV: `mix`, `playerGames`, `promotePawnToQueenRookOrMinor`, `puzzleDownloadInformation`), grouped into **7 UI categories** with their exact **PT-BR display labels** (`23 + 25 + 3 + 6 + 5 + 4 + 7 = 73`):
 
-1. **Motivos Táticos (23):** `attraction` (Atração), `capturingDefender` (Eliminar o Defensor), `clearance` (Liberação), `collinearMove` (Lance Colinear), `defensiveMove` (Lance Defensivo), `deflection` (Desvio), `discoveredAttack` (Ataque Descoberto), `discoveredCheck` (Xeque Descoberto), `doubleCheck` (Xeque Duplo), `exposedKing` (Rei Exposto), `fork` (Garfo), `hangingPiece` (Peça Pendurada), `interference` (Interferência), `intermezzo` (Lance Intermediário), `kingsideAttack` (Ataque na Ala do Rei), `pin` (Cravada), `queensideAttack` (Ataque na Ala da Dama), `quietMove` (Lance Silencioso), `sacrifice` (Sacrifício), `skewer` (Espeto), `trappedPiece` (Peça Presa), `xRayAttack` (Raio-X), `zugzwang` (Zugzwang).
-2. **Padrões de Mate (25):** `anastasiaMate` (Mate de Anastásia), `arabianMate` (Mate Árabe), `backRankMate` (Mate do Corredor), `balestraMate` (Mate Balestra), `blindSwineMate` (Mate dos Porcos Cegos), `bodenMate` (Mate de Boden), `cornerMate` (Mate no Canto), `doubleBishopMate` (Mate dos Dois Bispos), `dovetailMate` (Mate Cauda de Pomba), `epauletteMate` (Mate da Dragona), `hookMate` (Mate do Gancho), `killBoxMate` (Mate da Caixa), `mate` (Xeque-Mate), `mateIn1` (Mate em 1), `mateIn2` (Mate em 2), `mateIn3` (Mate em 3), `mateIn4` (Mate em 4), `mateIn5` (Mate em 5+), `morphysMate` (Mate de Morphy), `operaMate` (Mate da Ópera), `pillsburysMate` (Mate de Pillsbury), `smotheredMate` (Mate Afogado), `swallowstailMate` (Mate Cauda de Andorinha), `triangleMate` (Mate do Triângulo), `vukovicMate` (Mate de Vuković).
-3. **Fases do Jogo (3):** `opening` (Abertura), `middlegame` (Meio-Jogo), `endgame` (Final).
-4. **Finais Específicos (6):** `bishopEndgame` (Final de Bispos), `knightEndgame` (Final de Cavalos), `pawnEndgame` (Final de Peões), `queenEndgame` (Final de Damas), `queenRookEndgame` (Final de Dama e Torre), `rookEndgame` (Final de Torres).
-5. **Objetivos & Avaliação (5):** `advancedPawn` (Peão Avançado), `advantage` (Vantagem), `attackingF2F7` (Ataque em f2/f7), `crushing` (Vantagem Decisiva), `equality` (Igualdade).
-6. **Lances Especiais (4):** `castling` (Roque), `enPassant` (En Passant), `promotion` (Promoção), `underPromotion` (Subpromoção).
-7. **Duração & Origem (7):** `oneMove` (1 Lance), `short` (Curto — 2 lances), `long` (Longo — 3 lances), `veryLong` (Muito Longo — 4+ lances), `master` (Partida de Mestre), `masterVsMaster` (Mestre vs. Mestre), `superGM` (Super GM).
+1. **Tactical Motifs — *Motivos Táticos* (23):** `attraction` (Atração), `capturingDefender` (Eliminar o Defensor), `clearance` (Liberação), `collinearMove` (Lance Colinear), `defensiveMove` (Lance Defensivo), `deflection` (Desvio), `discoveredAttack` (Ataque Descoberto), `discoveredCheck` (Xeque Descoberto), `doubleCheck` (Xeque Duplo), `exposedKing` (Rei Exposto), `fork` (Garfo), `hangingPiece` (Peça Pendurada), `interference` (Interferência), `intermezzo` (Lance Intermediário), `kingsideAttack` (Ataque na Ala do Rei), `pin` (Cravada), `queensideAttack` (Ataque na Ala da Dama), `quietMove` (Lance Silencioso), `sacrifice` (Sacrifício), `skewer` (Espeto), `trappedPiece` (Peça Presa), `xRayAttack` (Raio-X), `zugzwang` (Zugzwang).
+2. **Checkmate Patterns — *Padrões de Mate* (25):** `anastasiaMate` (Mate de Anastásia), `arabianMate` (Mate Árabe), `backRankMate` (Mate do Corredor), `balestraMate` (Mate Balestra), `blindSwineMate` (Mate dos Porcos Cegos), `bodenMate` (Mate de Boden), `cornerMate` (Mate no Canto), `doubleBishopMate` (Mate dos Dois Bispos), `dovetailMate` (Mate Cauda de Pomba), `epauletteMate` (Mate da Dragona), `hookMate` (Mate do Gancho), `killBoxMate` (Mate da Caixa), `mate` (Xeque-Mate), `mateIn1` (Mate em 1), `mateIn2` (Mate em 2), `mateIn3` (Mate em 3), `mateIn4` (Mate em 4), `mateIn5` (Mate em 5+), `morphysMate` (Mate de Morphy), `operaMate` (Mate da Ópera), `pillsburysMate` (Mate de Pillsbury), `smotheredMate` (Mate Afogado), `swallowstailMate` (Mate Cauda de Andorinha), `triangleMate` (Mate do Triângulo), `vukovicMate` (Mate de Vuković).
+3. **Game Phases — *Fases do Jogo* (3):** `opening` (Abertura), `middlegame` (Meio-Jogo), `endgame` (Final).
+4. **Specific Endgames — *Finais Específicos* (6):** `bishopEndgame` (Final de Bispos), `knightEndgame` (Final de Cavalos), `pawnEndgame` (Final de Peões), `queenEndgame` (Final de Damas), `queenRookEndgame` (Final de Dama e Torre), `rookEndgame` (Final de Torres).
+5. **Goals & Evaluation — *Objetivos & Avaliação* (5):** `advancedPawn` (Peão Avançado), `advantage` (Vantagem), `attackingF2F7` (Ataque em f2/f7), `crushing` (Vantagem Decisiva), `equality` (Igualdade).
+6. **Special Moves — *Lances Especiais* (4):** `castling` (Roque), `enPassant` (En Passant), `promotion` (Promoção), `underPromotion` (Subpromoção).
+7. **Length & Origin — *Duração & Origem* (7):** `oneMove` (1 Lance), `short` (Curto — 2 lances), `long` (Longo — 3 lances), `veryLong` (Muito Longo — 4+ lances), `master` (Partida de Mestre), `masterVsMaster` (Mestre vs. Mestre), `superGM` (Super GM).
 
-> **Regra para o worker de ETL:** `verify-dataset.mjs` deve validar que `themes-catalog.json` contém exatamente os 73 slugs oficiais acima sem duplicatas e falhar o build se algum slug inesperado aparecer no CSV sem mapeamento.
+> **ETL Worker Rule:** `verify-dataset.mjs` MUST assert that `themes-catalog.json` contains all 73 slugs above with zero duplicates and fail the build if an unmapped slug appears in the CSV.
 
 ---
 
-## 3. Motor de Puzzles & Validação
+## 3. Puzzle Engine & Validation
 
-### 3.1 Contratos TypeScript (`src/types/`)
+### 3.1 Shared TypeScript Contracts (`src/types/`)
 
 ```ts
 // src/types/puzzle.ts
@@ -322,22 +343,22 @@ export type CompactPuzzleRow = [
 
 export interface Puzzle {
   id: string;
-  fen: string;             // Posição ANTES de moves[0] (lance do oponente)
-  moves: string[];         // UCI: [opp0, player1, opp2, player3, ...]
+  fen: string;             // Position BEFORE moves[0] (opponent setup move)
+  moves: string[];         // UCI moves: [opp0, player1, opp2, player3, ...]
   rating: number;
   rd: number;
-  themes: string[];        // Slugs decodificados via manifest.themes
+  themes: string[];        // Slugs decoded via manifest.themes
   gameUrl: string;         // "https://lichess.org/" + gameRef
-  playerColor: Side;       // Cor oposta ao turno da FEN inicial
+  playerColor: Side;       // Opposite of the side to move in the initial FEN
 }
 
 // src/types/profile.ts
 export type BoardTheme = 'clube' | 'nogueira' | 'ardosia';
 
 export interface GlickoRating {
-  rating: number;          // Inicial: 1500 | Clamp mínimo: 400
-  rd: number;              // Inicial: 350  | Clamp: [45, 350]
-  volatility: number;      // Inicial: 0.06
+  rating: number;          // Default: 1200 (or initialRating 800 | 1200 | 1600) | Min clamp: 400
+  rd: number;              // Initial: 350 | Clamp: [45, 350]
+  volatility: number;      // Initial: 0.06
   lastUpdatedAt: number;   // Epoch ms
 }
 
@@ -350,35 +371,36 @@ export interface RushRecords {
 export interface PlayerPreferences {
   soundEnabled: boolean;
   showCoordinates: boolean;
-  autoAdvance: boolean;           // Padrão: false; quando true, avança após autoAdvanceDelayMs ao acertar
-  autoAdvanceDelayMs: number;     // Padrão: 900 (cancelável clicando em Analisar/Pausar)
-  boardTheme: BoardTheme;         // Padrão: 'clube' (#ebecd0/#739552), 'nogueira' (#ecd8b8/#a97a54), 'ardosia' (#dee3e6/#7e96a3)
+  autoAdvance: boolean;           // Default: false; when true, advances after autoAdvanceDelayMs on solve
+  autoAdvanceDelayMs: number;     // Default: 900 (cancellable via Analisar/Pausar)
+  boardTheme: BoardTheme;         // Default: 'clube' (#ebecd0/#739552), 'nogueira' (#ecd8b8/#a97a54), 'ardosia' (#dee3e6/#7e96a3)
 }
 
 export interface MistakeEntry {
   puzzleId: string;
-  bucketKey: string;              // Ex: "r_1500" (permite carregar o puzzle sob demanda)
+  bucketKey: string;              // e.g. "r_1500" (enables on-demand shard hydration)
   puzzleRating: number;
   themes: string[];
   failCount: number;
   successStreak: number;
-  box: 0 | 1 | 2 | 3 | 4;         // Caixa Leitner SRS (4 = dominado após novo acerto)
-  nextReviewAt: number;           // Epoch ms (quando fica devido para revisão)
+  box: 0 | 1 | 2 | 3 | 4;         // Leitner SRS box (mastered after solving again in box 4)
+  nextReviewAt: number;           // Epoch ms (when due for review)
   lastFailedAt: number;           // Epoch ms
-  updatedAt: number;              // Epoch ms (usado no merge de sync)
-  mastered?: boolean;             // True quando acertado no box 4 (sai da fila ativa)
-  cachedRow?: CompactPuzzleRow;   // Snapshot local opcional para revisão 100% offline
+  updatedAt: number;              // Epoch ms (used for delta sync & conflict merge)
+  mastered: boolean;              // True once mastered in box 4 (leaves active due queue)
+  cachedRow?: CompactPuzzleRow;   // Optional local-only snapshot for 100% offline review
 }
 
 export interface PlayerProfile {
-  id: string;                            // UUID v4 local (ou userId após login/migração)
-  nickname: string;                      // 2..20 chars
-  isGuest: boolean;                      // True enquanto visitante; false quando vinculado à conta Turso
-  avatarColor: string;                   // Token hex/var determinístico
-  seed: number;                          // uint32 imutável para permutação anti-repetição
-  datasetVersion: string;                // Ex: "2026-04-v1"
-  createdAt: number;
-  updatedAt: number;
+  id: string;                            // Local UUID v4 (or Postgres userId after login/migration)
+  nickname: string;                      // 3..20 chars (^[a-zA-Z0-9_]{3,20}$ for accounts)
+  isGuest: boolean;                      // True while local-only guest; false once linked to a Postgres account
+  avatarColor: string;                   // Deterministic hex/CSS token
+  seed: number;                          // Immutable uint32 for bijective anti-repetition permutation
+  datasetVersion: string;                // e.g. "2026-04-v1"
+  createdAt: number;                     // Epoch ms
+  updatedAt: number;                     // Epoch ms
+  lastSyncedAt: number;                  // Local sync watermark (epoch ms; 0 until first sync)
   glicko: GlickoRating;
   streak: number;
   bestStreak: number;
@@ -386,8 +408,8 @@ export interface PlayerProfile {
   totalAttempted: number;
   rushRecords: RushRecords;
   dailyCompleted: Record<string, 'solved' | 'failed'>; // "YYYY-MM-DD" -> status
-  bucketCursors: Record<string, number>; // Ex: { r_1500: 42 }
-  themeCursors: Record<string, number>;  // Ex: { fork: 18 }
+  bucketCursors: Record<string, number>; // e.g. { r_1500: 42 }
+  themeCursors: Record<string, number>;  // e.g. { fork: 18 }
   preferences: PlayerPreferences;
 }
 
@@ -408,7 +430,7 @@ export interface PuzzleAttempt {
   mode: PuzzleMode;
   themeSlug?: string;
   result: 'solved' | 'failed' | 'hint_used';
-  movesPlayed: string[];   // UCI jogados pelo usuário
+  movesPlayed: string[];   // Player UCI moves
   timeMs: number;
   puzzleRating: number;
   ratingBefore?: number;
@@ -419,18 +441,20 @@ export interface PuzzleAttempt {
 export interface PuzzleSessionState {
   phase: PuzzlePhase;
   puzzle: Puzzle | null;
-  fen: string;             // Posição atual no tabuleiro
-  moveIndex: number;       // Próximo índice esperado em puzzle.moves
+  fen: string;             // Current position rendered on the board
+  moveIndex: number;       // Next expected index in puzzle.moves
   lastMove: { from: string; to: string } | null;
   wrongMove: { from: string; to: string } | null;
-  hintLevel: 0 | 1 | 2;    // 0: nenhum | 1: casa origem | 2: seta origem->destino
-  hadError: boolean;       // True após 1º erro ou dica (impede ganho de rating no retry)
+  hintLevel: 0 | 1 | 2;    // 0: none | 1: origin square | 2: origin->destination arrow
+  hadError: boolean;       // True after first error or hint (blocks rating gain on retry)
   startedAt: number;
-  historyFens: string[];   // Histórico para navegação em modo 'analyzing'
-  viewPly: number;         // Ply atualmente visualizado em modo 'analyzing'
+  historyFens: string[];   // Position history for navigation in 'analyzing' phase
+  viewPly: number;         // Currently viewed ply in 'analyzing' phase
 }
 
 // src/types/auth.ts
+export type InitialRating = 800 | 1200 | 1600;
+
 export interface AuthUser {
   id: string;
   nickname: string;
@@ -449,159 +473,209 @@ export interface SeenDelta {
 }
 
 export interface SyncPushPayload {
-  profile: PlayerProfile;
-  seen: SeenDelta[];
-  mistakes: MistakeEntry[];
+  profile: Omit<PlayerProfile, 'lastSyncedAt'>;
+  seen: SeenDelta[];       // Combined seen + mistakes capped at <= 500 items per push request
+  mistakes: Array<Omit<MistakeEntry, 'cachedRow'>>;
   clientSyncAt: number;
 }
 
 export interface SyncPullResponse {
-  profile: PlayerProfile;
+  profile: Omit<PlayerProfile, 'lastSyncedAt'>;
   seen: SeenDelta[];
-  mistakes: MistakeEntry[];
+  mistakes: Array<Omit<MistakeEntry, 'cachedRow'>>;
   serverTime: number;
+}
+
+export interface RegisterRequest {
+  nickname: string;               // 3..20 chars: ^[a-zA-Z0-9_]{3,20}$
+  password: string;               // 4..128 chars
+  initialRating?: InitialRating;  // 800 | 1200 | 1600 (used for fresh accounts; guest rating wins on migration)
+  rememberMe?: boolean;           // true => 30-day persistent cookie | false => session cookie
+  guestData?: SyncPushPayload;    // Optional local guest snapshot for automatic migration
+}
+
+export interface LoginRequest {
+  nickname: string;
+  password: string;
+  rememberMe?: boolean;           // true => 30-day persistent cookie | false => session cookie
 }
 ```
 
-### 3.2 Máquina de Estados do Puzzle (`src/core/puzzle-machine.ts`)
+### 3.2 Puzzle State Machine (`src/core/puzzle-machine.ts`)
 
 ```text
   [loading]
-      │ puzzle hidratado + Chess(puzzle.fen)
+      │ puzzle hydrated + Chess(puzzle.fen)
       ▼
-[opponent_setup] ──(aplica moves[0] após 350ms; 150ms no Rush)──► [player_turn]
-                                                                     │   ▲
-         ┌────────────────────── lance errado ───────────────────────┤   │
-         ▼                                                           │   │ (aplica moves[moveIndex]
-     [failed] ◄──(Rush: fim imediato / Outros: registra erro + SRS)  │   │  após 280ms; 120ms no Rush)
-         │                                                           │   │
-         │                                              lance certo  │   │
-         │                                             (ou mate-em-1)▼   │
-         │                                                ┌───► [opponent_reply]
-         │                                                │   (se moveIndex+1 < moves.length)
-         │                                                │
-         │                          último lance OU       ▼
-         │                          chess.isCheckmate() [solved] ──(se autoAdvance=true e !analyzing:
-         │                                                │         próximo puzzle após 900ms, cancelável)
-         └────────────── clique "Analisar" ───────────────┴──► [analyzing]
+[opponent_setup] ──(applies moves[0] after 350ms; 150ms in Rush)──► [player_turn]
+                                                                       │   ▲
+         ┌────────────────────── wrong move ───────────────────────────┤   │
+         ▼                                                             │   │ (applies moves[moveIndex]
+     [failed] ◄──(Rush: immediate fail / Others: log error + SRS)      │   │  after 280ms; 120ms in Rush)
+         │                                                             │   │
+         │                                               correct move  │   │
+         │                                              (or mate-in-1) ▼   │
+         │                                                  ┌───► [opponent_reply]
+         │                                                  │   (if moveIndex+1 < moves.length)
+         │                                                  │
+         │                            final move OR         ▼
+         │                            chess.isCheckmate() [solved] ──(if autoAdvance && !analyzing:
+         │                                                  │         next puzzle after 900ms, cancellable)
+         └───────────── click "Analisar" ───────────────────┴──► [analyzing]
 ```
 
-**Regras estritas de validação em `applyPlayerMove(state, from, to, promotion?)`:**
+**Strict validation rules in `applyPlayerMove(state, from, to, promotion?)`:**
 
-1. **Guarda de fase:** só aceita jogadas em `phase === 'player_turn'` (ou exploração livre em `phase === 'analyzing'`).
-2. **Legalidade via `chess.js`:** tenta `chess.move({ from, to, promotion })`. Se retornar `null`/exceção → **jogada ilegal** (não penaliza, devolve a peça silenciosamente).
-3. **Normalização UCI:** `uci = from + to + (move.promotion ?? '')`.
-4. **Checagem de acerto + Exceção Oficial de Mate em 1:**
-   - **Caso A (linha principal):** `uci === puzzle.moves[state.moveIndex]`.
-   - **Caso B (exceção oficial Lichess de mate em 1):** `chess.isCheckmate() === true` **com qualquer lance legal do jogador**. Mesmo que `uci !== puzzle.moves[state.moveIndex]` (ex.: duas torres ou dama/bispo dando mate em 1 diferente), o puzzle é **aceito imediatamente como `solved`**.
-   - Se **Caso A** e `state.moveIndex + 1 === puzzle.moves.length` (ou **Caso B**) → transita para `solved`.
-   - Se **Caso A** e ainda restam lances → incrementa `moveIndex` e transita para `opponent_reply`.
-5. **Checagem de erro:**
-   - Se não for Caso A nem Caso B:
-     - **Enfileiramento automático no SRS:** todo erro na 1ª tentativa (em qualquer modo: `ranked`, `rush`, `theme`, `daily`) chama `recordMistake(puzzle)` na `mistake_queue` (no modo `review`, rebaixa a caixa Leitner para `0`).
-     - **Modo `rush`:** transita imediatamente para `failed`, desconta 1 vida, registra `PuzzleAttempt` e agenda próximo puzzle (ou encerra o Rush se `lives === 0`).
-     - **Modos `ranked` / `theme` / `daily` / `review`:** na **1ª falha** (`!hadError`), registra `failed` no `PuzzleAttempt` e computa a perda no Glicko-2 (somente em `ranked`). O estado transita para `failed`, exibe feedback visual por ~500 ms na casa errada e oferece na barra inferior: **Tentar novamente** (reverte o lance e volta para `player_turn` com `hadError = true`, sem ganho de rating), **Ver solução**, **Analisar** ou **Próximo**.
-6. **Auto-avanço opcional (`usePuzzleSession.ts`):**
-   - Quando `phase` entra em `'solved'` nos modos `ranked`, `theme` ou `review` e `profile.preferences.autoAdvance === true`, agenda timer de `preferences.autoAdvanceDelayMs` (padrão `900 ms`) com indicador visual discreto de progresso no botão *Próximo*.
-   - Qualquer clique em **Analisar**, navegação de lances ou botão **Pausar** cancela o timer imediatamente. No modo `daily` o auto-avanço não dispara (puzzle único do dia); no `rush` o avanço já é sempre automático (~220 ms).
-7. **Promoção:** se o lance do usuário for um peão chegando à 8ª/1ª fileira e `promotion` não vier preenchido, o `PuzzleBoard` intercepta e abre `PromotionModal` antes de despachar para `applyPlayerMove`.
+1. **Phase guard:** Moves are accepted only in `phase === 'player_turn'` (or free exploration in `phase === 'analyzing'`).
+2. **Legality via `chess.js`:** Executes `chess.move({ from, to, promotion })`. If `null` or thrown → **illegal move** (no penalty; piece snaps back silently).
+3. **UCI normalization:** `uci = from + to + (move.promotion ?? '')`.
+4. **Correctness check + Official Lichess Mate-in-1 Exception:**
+   - **Case A (mainline):** `uci === puzzle.moves[state.moveIndex]`.
+   - **Case B (official Lichess mate-in-1 exception):** `chess.isCheckmate() === true` **on any legal move by the player**. Even if `uci !== puzzle.moves[state.moveIndex]` (e.g., an alternate rook or queen checkmate in 1), the puzzle is **immediately accepted as `solved`**.
+   - If **Case A** and `state.moveIndex + 1 === puzzle.moves.length` (or **Case B**) → transition to `solved`.
+   - If **Case A** and more moves remain → increment `moveIndex` and transition to `opponent_reply`.
+5. **Wrong move handling:**
+   - If neither Case A nor Case B holds:
+     - **Automatic SRS enqueue:** Every first-attempt mistake (in `ranked`, `rush`, `theme`, or `daily`) records the puzzle in `mistake_queue` via `recordMistake(puzzle)` (inside `review`, demotes the Leitner box back to `0`).
+     - **`rush` mode:** Immediately transitions to `failed`, deducts 1 life, logs `PuzzleAttempt`, and advances to the next puzzle (or ends the run if `lives === 0`).
+     - **`ranked` / `theme` / `daily` / `review` modes:** On the **1st failure** (`!hadError`), records `failed` in `PuzzleAttempt` and applies the Glicko-2 loss (in `ranked` only). Transitions to `failed`, highlights the wrong square for ~500 ms, and shows bottom actions: **Tentar novamente** (reverts the move back to `player_turn` with `hadError = true`, no rating gain), **Ver solução**, **Analisar**, or **Próximo**.
+6. **Optional cancellable auto-advance (`usePuzzleSession.ts`):**
+   - When `phase` enters `'solved'` in `ranked`, `theme`, or `review` and `profile.preferences.autoAdvance === true`, starts a timer for `preferences.autoAdvanceDelayMs` (default `900 ms`) with a subtle countdown progress indicator on the *Próximo* button.
+   - Clicking **Analisar**, stepping through moves, or clicking **Pausar** immediately cancels the timer. Auto-advance does not fire in `daily` (single puzzle per day); `rush` always advances automatically (~220 ms).
+7. **Promotion:** When a pawn reaches rank 8/1 without `promotion` specified, `PuzzleBoard` intercepts the move and opens `PromotionModal` before calling `applyPlayerMove`.
 
-### 3.3 Glicko-2, Repetição Espaçada (SRS) & Regras dos Modos
+### 3.3 Glicko-2, Spaced Repetition (SRS) & Mode Rules
 
-- **Glicko-2 (`src/core/glicko2.ts`):** implementação padrão Mark Glickman (`τ = 0.5`, escala `173.7178`, `RD` clamp `[45, 350]`, rating mínimo `400`). Cada puzzle é modelado como oponente `(puzzle.rating, puzzle.rd)`. Score `s = 1` somente se `solved && !hadError && hintLevel === 0`; caso contrário `s = 0`. Atualização ocorre apenas no modo `ranked` e uma única vez por puzzle.
-- **Revisar Meus Erros — Repetição Espaçada (`src/core/srs.ts`):**
-  - Algoritmo Leitner em 5 níveis (`box 0..4`), sem afetar o rating Glicko-2 nem avançar cursores de bucket:
-    - **Novo erro (de qualquer modo):** entra ou volta para `box = 0`, `failCount += 1`, `successStreak = 0`, `mastered = false`, `nextReviewAt = now` (se erro ocorreu já dentro do modo `review`, agenda `now + 10 min` para voltar após outros erros).
-    - **Acerto de 1ª sem dica no modo `review`:** incrementa `successStreak += 1` e promove caixa com intervalos:
-      - `box 0 → 1`: `+1 dia` (`86_400_000 ms`)
-      - `box 1 → 2`: `+3 dias`
-      - `box 2 → 3`: `+7 dias`
-      - `box 3 → 4`: `+21 dias`
-      - `box 4` acertado novamente: `mastered = true` (sai da fila ativa de pendências).
-  - **Ordenação da fila de revisão:** prioriza entradas devidas (`!mastered && nextReviewAt <= now`) ordenadas por `box ASC, lastFailedAt DESC` (erros mais críticos/recentes primeiro). Se não houver vencidos, permite modo *"Praticar fila antecipada"* ordenando por `nextReviewAt ASC`.
-  - **Acesso na UI:** chip com contador de pendências (`Erros (N)`) no header/perfil e cartão destacado *"Revisar meus erros"* no topo da aba **Temas**, abrindo `ReviewView.tsx` (preserva a Bottom Nav limpa com 4 abas ergonômicas).
+- **Glicko-2 (`src/core/glicko2.ts`):** Standard Mark Glickman implementation (`τ = 0.5`, scaling factor `173.7178`, `RD` clamped to `[45, 350]`, minimum rating `400`). Each puzzle acts as an opponent `(puzzle.rating, puzzle.rd)`. Score `s = 1` iff `solved && !hadError && hintLevel === 0`; otherwise `s = 0`. Applied only in `ranked` mode and at most once per puzzle.
+- **Spaced Repetition Mistake Review (`src/core/srs.ts`):**
+  - 5-level Leitner algorithm (`box 0..4`), decoupled from Glicko-2 rating and bucket cursors:
+    - **New mistake (any mode):** inserts or resets entry to `box = 0`, `failCount += 1`, `successStreak = 0`, `mastered = false`, `nextReviewAt = now` (mistakes made inside `review` itself schedule `now + 10 min` so other errors appear first).
+    - **Clean first-try solve (no hints) in `review`:** increments `successStreak += 1` and promotes box intervals:
+      - `box 0 → 1`: `+1 day` (`86_400_000 ms`)
+      - `box 1 → 2`: `+3 days`
+      - `box 2 → 3`: `+7 days`
+      - `box 3 → 4`: `+21 days`
+      - `box 4` solved cleanly again: `mastered = true` (leaves active due queue).
+  - **Queue ordering:** Prioritizes due entries (`!mastered && nextReviewAt <= now`) sorted by `box ASC, lastFailedAt DESC` (most urgent/recent errors first). When none are due, offers *"Praticar fila antecipada"* sorted by `nextReviewAt ASC`.
+  - **UI entry points:** Compact due-count chip (`Erros (N)`) in the header/profile and a featured *"Revisar meus erros"* card at the top of the **Temas** tab opening `ReviewView.tsx` (keeping the mobile Bottom Nav clean at 4 ergonomic tabs).
 - **Puzzle Rush (`src/core/rush-engine.ts`):**
-  - Variantes: `3m` (180.000 ms, 3 vidas), `5m` (300.000 ms, 3 vidas), `survival` (sem relógio, 3 vidas).
-  - Rampa de dificuldade por número de acertos `k`:
+  - Variants: `3m` (180,000 ms, 3 lives), `5m` (300,000 ms, 3 lives), `survival` (untimed, 3 lives).
+  - Escalation curve for solved count `k`:
     `targetRating(k) = Math.min(2850, 500 + Math.round(k * 45 + Math.pow(k, 1.15) * 4))`
-    *(Ex.: `k=0 → 500`, `k=10 → 1006`, `k=20 → 1525`, `k=30 → 2050`, `k=40 → 2580`)*.
-  - Pré-busca silenciosa do bucket `+100` e `+200` via `shard-loader.ts` garante transição < 50 ms entre puzzles.
-- **Puzzle do Dia (`src/core/daily.ts`):**
-  - Índice determinístico: `dayIndex = daysBetween(manifest.daily.epochDate, localYYYYMMDD) % daily.rows.length`.
-  - Permite jogar o dia atual e revisitar os últimos 30 dias (indicando resolvido/falho/pendente).
+    *(Examples: `k=0 → 500`, `k=10 → 1006`, `k=20 → 1525`, `k=30 → 2050`, `k=40 → 2580`)*.
+  - Silent background prefetch of `+100` and `+200` buckets via `shard-loader.ts` keeps transitions under 50 ms.
+- **Daily Puzzle (`src/core/daily.ts`):**
+  - Deterministic index: `dayIndex = daysBetween(manifest.daily.epochDate, localYYYYMMDD) % daily.rows.length`.
+  - Supports playing today's puzzle and revisiting the last 30 days (marking solved / failed / pending).
 
 ---
 
-## 4. Autenticação Simples, Sync Celular ↔ PC (Offline-First) & Anti-Repetição
+## 4. Simple Auth, Offline-First Sync (Vercel Storage Postgres) & Anti-Repetition
 
-### 4.1 Autenticação Simples + Modo Visitante com Migração Automática
+### 4.1 Auth Security, UX Contract & Guest Migration
 
-Tela/modal de entrada (`AuthModal.tsx`, seguindo `mock-auth.html`) com 3 opções diretas — **sem obrigar e-mail**:
+The entry modal (`AuthModal.tsx`, matching `docs/mocks/mock-auth.html`) offers 3 direct paths—**no email required** and **zero demo accounts or hardcoded demo buttons in production**:
 
-1. **Entrar:** `Apelido` (normalizado via `TRIM + LOWER`, 2–20 chars alfanuméricos/`_`/`-`) + `Senha ou PIN` (mínimo 4 caracteres). Valida contra `users.password_hash` via `crypto.scrypt` (`N=16384, r=8, p=1`, salt aleatório de 16 bytes, comparação em tempo constante com `crypto.timingSafeEqual`).
-2. **Criar conta:** `Apelido` + `Senha ou PIN`. Se já houver um perfil **visitante** com progresso no IndexedDB do aparelho, envia o snapshot + `seen_puzzles` + `mistake_queue` no `POST /api/auth/register` para **migração automática transparente** (mantendo rating, streak, cursores, erros e `seed` intactos).
-3. **Continuar como visitante:** 1 toque; cria imediatamente um perfil local (`isGuest: true`, `seed` uint32 aleatório) sem tocar na rede. A qualquer momento o usuário pode clicar em *"Salvar progresso na nuvem / Criar conta"* no `ProfileModal` e migrar automaticamente.
+1. **Sign In (*Entrar*):** `Nickname` + `Password / PIN` + `Remember me` (`rememberMe`, default `true`). Validates against `users.password_hash` via Node `crypto.scrypt` (`N=16384, r=8, p=1`, 16-byte random salt) and constant-time `crypto.timingSafeEqual`.
+2. **Create Account (*Criar conta*):** `Nickname` + `Password / PIN` + starting skill level **`initialRating` (`800 | 1200 | 1600`)** + **`rememberMe`**. If a local **guest** profile already has progress in IndexedDB, `POST /api/auth/register` accepts its snapshot (`guestData`: profile + up to 500 `seen`/`mistakes` deltas; any larger remainder pushes automatically via `/api/sync/push`) for **seamless guest-to-account migration** preserving rating, streak, cursors, mistakes, and `seed`.
+3. **Continue as Guest (*Continuar como visitante*):** 1 tap; immediately creates a local IndexedDB profile (`isGuest: true`, random uint32 `seed`) with zero network calls. At any time, the player can open `ProfileModal` → *"Salvar progresso na nuvem / Criar conta"* to upgrade and migrate automatically.
 
-**Sessão segura em Vercel Functions (`api/_lib/auth.ts`):**
-- Token aleatório de 32 bytes (`crypto.randomBytes(32).toString('base64url')`); apenas o `SHA-256` do token é gravado na tabela `sessions` (TTL deslizante de 30 dias).
-- Cookie emitido: `pchess_session=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` (`+ Secure` em produção HTTPS).
-- Ao entrar em uma conta existente num dispositivo que também tem dados de visitante, o modal pergunta: **Mesclar progresso local com a conta** (padrão seguro) ou **Carregar apenas a conta**.
+**Strict Auth Validation & Security Rules (`api/[...route].ts` + `api/_lib/auth.ts`):**
 
-### 4.2 Persistência Offline-First: IndexedDB + Turso (libSQL / SQLite)
+| Control | Specification |
+|---|---|
+| **Nickname format** | `3–20` chars matching `^[a-zA-Z0-9_]{3,20}$`; stored with `nickname_norm = nickname.trim().toLowerCase()` (`UNIQUE`). |
+| **Password / PIN** | `4–128` chars; hashed as `scrypt$<hexSalt>$<hexKey>` using 16-byte random salt (`N=16384, r=8, p=1`) + `crypto.timingSafeEqual`. |
+| **Starting Rating** | `POST /api/auth/register` accepts `initialRating`: `800` (Iniciante), `1200` (Intermediário, default), or `1600` (Avançado). Ignored if migrating an existing guest profile with recorded attempts. |
+| **Session Cookies** | Opaque 32-byte `base64url` token; only `SHA-256(token)` is persisted in `sessions`. Cookie: `pchess_session=<token>; Path=/; HttpOnly; SameSite=Lax` (`+ Secure` in production HTTPS). When `rememberMe === true`: `Max-Age=2592000` (30-day sliding TTL). When `rememberMe === false`: **session cookie** (omits `Max-Age`/`Expires`; server-side expiry capped at 24h). |
+| **Rate Limiting** | Backed by the PostgreSQL `auth_attempts` table on `POST /api/auth/login` and `POST /api/auth/register` (sliding window per hashed client IP and per `nickname_norm`, e.g., max 10 failed attempts / 15 min). Exceeding the threshold returns `429 Too Many Requests` with `Retry-After`. |
+| **HTTP Hardening** | Every `/api/*` response sets `Cache-Control: no-store`. All `POST` endpoints enforce `Content-Type: application/json` (`415 Unsupported Media Type` otherwise) and validate `Origin` against the request `Host` (`403 Forbidden` on cross-origin mismatch; CSRF defense-in-depth alongside `SameSite=Lax`). |
+| **Sync Batch Cap** | `POST /api/sync/push` strictly enforces **`seen.length + mistakes.length <= 500`** items per request (rejecting oversized payloads with `400`/`413`). The client chunks larger offline backlogs into `<= 500`-item batches. |
+| **No Demo Backdoors** | Zero seeded demo users, bypass tokens, or hardcoded demo login buttons anywhere in production code or UI. |
 
-**Escrita local imediata (`src/storage/db.ts` — IndexedDB `pchess_db` v1):**
-O ponteiro `pchess:activeProfileId` fica em `localStorage` (leitura síncrona no boot, zero flicker), e todos os dados estruturados vivem no IndexedDB (com fallback gracioso para `localStorage` se IndexedDB estiver bloqueado):
-- `profiles` (`keyPath: 'id'`): snapshot completo do `PlayerProfile`.
-- `seen_puzzles` (`keyPath: ['profileId', 'puzzleId']`, índice `by_profile`): `{ profileId, puzzleId, status: 'solved' | 'failed', updatedAt }`. Suporta 100k+ IDs/perfil (~2–4 MB), carregados em um `Set<string>` em memória no boot (< 15 ms para 10k IDs).
-- `mistake_queue` (`keyPath: ['profileId', 'puzzleId']`, índice `by_profile_due`): entradas `MistakeEntry` do SRS (incluindo `cachedRow` para revisão offline).
-- `attempts` (`keyPath: 'id'`, índice `by_profile_ts`): histórico detalhado dos últimos 1.000 puzzles (poda FIFO).
-- `sync_queue` (`keyPath: 'id'`, autoIncrement): fila durável de deltas pendentes (`profile`, `seen`, `mistake`) para envio assíncrono à API da Vercel.
+When signing in to an existing account on a device that also contains local guest progress, the UI prompts the user to **Merge local progress with the account** (safe default) or **Load cloud account only**.
 
-**Persistência na nuvem — Turso (libSQL / SQLite) (`api/_lib/schema.sql`):**
-O mesmo driver `@libsql/client` conecta ao **Turso** em produção (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` nas env vars da Vercel) e a um arquivo **SQLite local** (`file:./.local/pchess.db`) no desenvolvimento/testes — zero infraestrutura externa necessária no dev!
+**Single Catch-All Vercel Function Router (`api/[...route].ts`):**
+- Uses standard Web **`Request` / `Response`** APIs (exporting `GET`, `POST`, and `handleApiRequest(req: Request): Promise<Response>`).
+- Routes:
+  - `POST /api/auth/register`
+  - `POST /api/auth/login`
+  - `POST /api/auth/logout`
+  - `GET /api/auth/me`
+  - `GET /api/sync/pull?since=<ms>`
+  - `POST /api/sync/push`
+- Mounted directly inside `vite.config.ts` as local dev server middleware (no `vercel dev` required) and invoked directly in Vitest (`tests/api/*`) with standard `new Request(...)` objects.
+
+### 4.2 Offline-First Persistence: IndexedDB + Vercel Storage (Neon Postgres)
+
+**Immediate Local Writes (`src/storage/db.ts` — IndexedDB `pchess_db` v1, 4 stores):**
+`localStorage` stores only the active profile pointer (`pchess:activeProfileId`) for flicker-free synchronous boot. Structured state lives in 4 IndexedDB stores (with graceful fallback to `localStorage` if IndexedDB is unavailable in restricted contexts):
+- `profiles` (`keyPath: 'id'`): full `PlayerProfile` snapshot, including `lastSyncedAt` (epoch ms).
+- `seen_puzzles` (`keyPath: ['profileId', 'puzzleId']`, indexes `by_profile` on `profileId` and `by_profile_updated` on `['profileId', 'updatedAt']`): `{ profileId, puzzleId, status: 'solved' | 'failed', updatedAt }`. Handles 100k+ IDs/profile (~2–4 MB), loaded into an in-memory `Set<string>` at boot (< 15 ms for 10k IDs).
+- `mistake_queue` (`keyPath: ['profileId', 'puzzleId']`, indexes `by_profile_due` on `['profileId', 'mastered', 'nextReviewAt']` and `by_profile_updated` on `['profileId', 'updatedAt']`): `MistakeEntry` rows (including local `cachedRow` for offline review).
+- `attempts` (`keyPath: 'id'`, index `by_profile_ts`): local history of the last 1,000 attempts (FIFO pruned; not synced to cloud).
+
+> Note: There is **no `sync_queue` store**. Delta tracking uses the indexed `updatedAt` timestamps on `profiles`, `seen_puzzles`, and `mistake_queue` compared against `profile.lastSyncedAt`.
+
+**Cloud Database Architecture (`api/_lib/db.ts`):**
+- **Production (Vercel Storage → Neon Postgres):**
+  - Free Tier envelope: **1 GB storage**, **100 CU-hours/month**, **5 GB egress**, **scale-to-zero after 5 minutes** of inactivity with automatic wake-up. Deploy Neon in **`aws-us-east-1`** to match Vercel's default `iad1` region.
+  - Connection string: `process.env.POSTGRES_URL || process.env.DATABASE_URL` (pooled via PgBouncer).
+  - Driver: standard **`pg` (`Pool`)** wired with **`@vercel/functions` (`attachDatabasePool(pool)`)** so idle pool connections settle cleanly across serverless invocations.
+  - **Self-Hosted Portability:** 100% standard PostgreSQL SQL (`$1..$N` placeholders, `BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `JSONB`, `UNNEST` upserts) with zero proprietary client SDKs—moving to any self-hosted Postgres later requires only swapping `DATABASE_URL`.
+- **Local Development & Vitest (`@electric-sql/pglite`):**
+  - Installed as a **`devDependency`**.
+  - Dynamically imported (`await import('@electric-sql/pglite')`) **ONLY when `!process.env.VERCEL && !process.env.DATABASE_URL && !process.env.POSTGRES_URL`**.
+  - Excluded from Vercel Function bundles via `excludeFiles` in `vercel.json` so PGlite WASM is never shipped to production.
+  - Runs real PostgreSQL in **`.local/pchess-pg`** during `pnpm dev` and **`memory://`** during `pnpm test` (Vitest).
+
+**PostgreSQL Schema (`api/_lib/schema.sql`):**
+Strict PostgreSQL typing rules: **`BIGINT`** (never `INTEGER`) for all epoch-ms timestamps and uint32 `seed`; **`DOUBLE PRECISION`** for Glicko-2 floats; **`BOOLEAN`** for flags; **`JSONB`** for structured maps/arrays; `$1..$N` parameterized queries; and `INSERT ... SELECT ... FROM UNNEST(...) ON CONFLICT DO UPDATE` batch upserts.
 
 ```sql
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   nickname TEXT NOT NULL,
   nickname_norm TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,           -- formato: scrypt$<hexSalt>$<hexKey>
-  created_at INTEGER NOT NULL
+  password_hash TEXT NOT NULL,                  -- format: scrypt$<hexSalt>$<hexKey>
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-  token_hash TEXT PRIMARY KEY,           -- sha256(cookieToken)
+  token_hash TEXT PRIMARY KEY,                  -- sha256(cookieToken)
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  expires_at BIGINT NOT NULL,
+  created_at BIGINT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS profiles (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  seed INTEGER NOT NULL,
+  seed BIGINT NOT NULL,                         -- uint32 stored safely in BIGINT
   dataset_version TEXT NOT NULL,
   avatar_color TEXT NOT NULL,
-  rating REAL NOT NULL,
-  rd REAL NOT NULL,
-  volatility REAL NOT NULL,
-  glicko_updated_at INTEGER NOT NULL,
-  streak INTEGER NOT NULL,
-  best_streak INTEGER NOT NULL,
-  total_solved INTEGER NOT NULL,
-  total_attempted INTEGER NOT NULL,
-  rush_records_json TEXT NOT NULL,       -- {"3m":0,"5m":0,"survival":0}
-  daily_completed_json TEXT NOT NULL,    -- {"2026-04-01":"solved"}
-  bucket_cursors_json TEXT NOT NULL,     -- {"r_1500":42}
-  theme_cursors_json TEXT NOT NULL,      -- {"fork":18}
-  preferences_json TEXT NOT NULL,        -- boardTheme, autoAdvance, soundEnabled...
-  updated_at INTEGER NOT NULL
+  rating DOUBLE PRECISION NOT NULL,
+  rd DOUBLE PRECISION NOT NULL,
+  volatility DOUBLE PRECISION NOT NULL,
+  glicko_updated_at BIGINT NOT NULL,
+  streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  total_solved INTEGER NOT NULL DEFAULT 0,
+  total_attempted INTEGER NOT NULL DEFAULT 0,
+  rush_records JSONB NOT NULL DEFAULT '{"3m":0,"5m":0,"survival":0}'::jsonb,
+  daily_completed JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bucket_cursors JSONB NOT NULL DEFAULT '{}'::jsonb,
+  theme_cursors JSONB NOT NULL DEFAULT '{}'::jsonb,
+  preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS seen_puzzles (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   puzzle_id TEXT NOT NULL,
-  status TEXT NOT NULL,                  -- 'solved' | 'failed'
-  updated_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('solved', 'failed')),
+  updated_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, puzzle_id)
 );
 CREATE INDEX IF NOT EXISTS idx_seen_user_ts ON seen_puzzles(user_id, updated_at);
@@ -611,137 +685,210 @@ CREATE TABLE IF NOT EXISTS mistake_queue (
   puzzle_id TEXT NOT NULL,
   bucket_key TEXT NOT NULL,
   puzzle_rating INTEGER NOT NULL,
-  themes_json TEXT NOT NULL,
-  fail_count INTEGER NOT NULL,
-  success_streak INTEGER NOT NULL,
-  box INTEGER NOT NULL,                  -- 0..4
-  mastered INTEGER NOT NULL DEFAULT 0,   -- 0 | 1
-  next_review_at INTEGER NOT NULL,
-  last_failed_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  themes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  fail_count INTEGER NOT NULL DEFAULT 1,
+  success_streak INTEGER NOT NULL DEFAULT 0,
+  box SMALLINT NOT NULL DEFAULT 0 CHECK (box BETWEEN 0 AND 4),
+  mastered BOOLEAN NOT NULL DEFAULT FALSE,
+  next_review_at BIGINT NOT NULL,
+  last_failed_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, puzzle_id)
 );
 CREATE INDEX IF NOT EXISTS idx_mistakes_due ON mistake_queue(user_id, mastered, next_review_at);
+CREATE INDEX IF NOT EXISTS idx_mistakes_updated ON mistake_queue(user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  action TEXT NOT NULL CHECK (action IN ('login', 'register')),
+  key_hash TEXT NOT NULL,                       -- sha256(ip) or sha256('nick:' + nickname_norm)
+  success BOOLEAN NOT NULL DEFAULT FALSE,
+  attempted_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_attempts_window ON auth_attempts(action, key_hash, attempted_at);
 ```
 
-**Fluxo de Sync Offline-First (`src/storage/sync-adapter.ts`):**
-- Interface unificada `ProfileSyncAdapter` com duas implementações:
-  - `LocalOnlyAdapter` (usado enquanto `isGuest === true`): grava somente em IndexedDB.
-  - `RemoteSyncAdapter` (usado quando autenticado): grava imediatamente no IndexedDB + enfileira em `sync_queue` → dispara `POST /api/sync/push` em segundo plano (debounce de 2s após puzzle, imediato no evento `online` e via `navigator.sendBeacon`/fetch `keepalive` ao ocultar a aba) e `GET /api/sync/pull?since=<lastSyncAt>` no boot e ao retomar foco.
-- **Resolução determinística de conflitos (`api/_lib/merge.ts` — Celular ↔ PC):**
-  - `bucketCursors` / `themeCursors`: `Math.max(local, remoto)` por chave (nunca regride o cursor!).
-  - `rushRecords` / `bestStreak`: `Math.max(local, remoto)`.
-  - `glicko` e `preferences`: vence o `glicko_updated_at` / `updated_at` mais recente.
-  - `seen_puzzles` e `dailyCompleted`: união por `puzzle_id` / data (`'solved'` prevalece se mesmo timestamp).
-  - `mistake_queue`: vence a entrada com `updatedAt` mais recente por `puzzleId` (preservando `Math.max(failCount)`).
+**Batch Upserts via `UNNEST` (`api/_lib/merge.ts` / `api/[...route].ts`):**
+To keep `POST /api/sync/push` fast and minimize Neon compute usage, `seen_puzzles` and `mistake_queue` deltas are upserted in single statements using PostgreSQL `UNNEST` arrays (`$1..$N`):
 
-### 4.3 Garantia de Não-Repetição Entre Sessões (Celular & PC)
+```sql
+INSERT INTO seen_puzzles (user_id, puzzle_id, status, updated_at)
+SELECT $1, puzzle_id, status, updated_at
+FROM UNNEST($2::text[], $3::text[], $4::bigint[]) AS t(puzzle_id, status, updated_at)
+ON CONFLICT (user_id, puzzle_id) DO UPDATE SET
+  status = CASE
+    WHEN EXCLUDED.updated_at > seen_puzzles.updated_at THEN EXCLUDED.status
+    WHEN EXCLUDED.updated_at = seen_puzzles.updated_at AND EXCLUDED.status = 'solved' THEN 'solved'
+    ELSE seen_puzzles.status
+  END,
+  updated_at = GREATEST(seen_puzzles.updated_at, EXCLUDED.updated_at);
+```
 
-Para impedir que o jogador volte ao início ao reabrir no celular/PC ou receba puzzles já feitos em outro modo, o seletor (`src/core/selector.ts`) combina **3 camadas**:
+And symmetrically for `mistake_queue`:
 
-1. **Permutação Determinística Bijetiva por Perfil e Shard:**
-   Para um shard de tamanho `N` e chave `shardKey` (ex.: `"r_1500"` ou `"theme:fork"`):
-   - Deriva `h1 = fnv1a32(profile.seed + ':' + shardKey + ':o')` e `h2 = fnv1a32(profile.seed + ':' + shardKey + ':s')`.
+```sql
+INSERT INTO mistake_queue (
+  user_id, puzzle_id, bucket_key, puzzle_rating, themes,
+  fail_count, success_streak, box, mastered, next_review_at, last_failed_at, updated_at
+)
+SELECT
+  $1, puzzle_id, bucket_key, puzzle_rating, themes,
+  fail_count, success_streak, box, mastered, next_review_at, last_failed_at, updated_at
+FROM UNNEST(
+  $2::text[], $3::text[], $4::int[], $5::jsonb[],
+  $6::int[], $7::int[], $8::smallint[], $9::boolean[],
+  $10::bigint[], $11::bigint[], $12::bigint[]
+) AS t(
+  puzzle_id, bucket_key, puzzle_rating, themes,
+  fail_count, success_streak, box, mastered, next_review_at, last_failed_at, updated_at
+)
+ON CONFLICT (user_id, puzzle_id) DO UPDATE SET
+  bucket_key     = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.bucket_key ELSE mistake_queue.bucket_key END,
+  puzzle_rating  = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.puzzle_rating ELSE mistake_queue.puzzle_rating END,
+  themes         = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.themes ELSE mistake_queue.themes END,
+  fail_count     = GREATEST(mistake_queue.fail_count, EXCLUDED.fail_count),
+  success_streak = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.success_streak ELSE mistake_queue.success_streak END,
+  box            = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.box ELSE mistake_queue.box END,
+  mastered       = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.mastered ELSE mistake_queue.mastered END,
+  next_review_at = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.next_review_at ELSE mistake_queue.next_review_at END,
+  last_failed_at = GREATEST(mistake_queue.last_failed_at, EXCLUDED.last_failed_at),
+  updated_at     = GREATEST(mistake_queue.updated_at, EXCLUDED.updated_at);
+```
+
+**Simplified Offline-First Sync Client (`src/storage/sync-client.ts`):**
+- Single module—**no `ProfileSyncAdapter` / `LocalOnlyAdapter` / `RemoteSyncAdapter` boilerplate** and **no `sync_queue` store**.
+- When `profile.isGuest === true`, sync calls are no-ops; all writes remain purely local in IndexedDB.
+- When authenticated:
+  1. Every local mutation stamps `updatedAt = Date.now()` in IndexedDB.
+  2. **Push trigger (Neon CU-hour friendly):** schedules a **15–30s debounce** (default `20,000 ms`) after activity, flushes early once **~5 puzzles** have been completed since the last push, and flushes immediately on **`pagehide`** / `visibilitychange` (`hidden`, using `fetch(..., { keepalive: true })`) and **`online`** reconnection.
+  3. On push, reads local `seen_puzzles` and `mistake_queue` rows where **`updatedAt > profile.lastSyncedAt`** using the IndexedDB `by_profile_updated` indexes, chunks into `<= 500`-item batches, posts to `POST /api/sync/push`, applies the merged server response locally, and advances `profile.lastSyncedAt = response.serverTime`.
+  4. **Pull trigger:** calls `GET /api/sync/pull?since=<lastSyncedAt>` on app boot, login, and throttled tab focus (e.g., only when stale > 60s), allowing Neon Postgres to scale cleanly to zero after 5 minutes of inactivity.
+- **Deterministic Conflict Resolution (`api/_lib/merge.ts` — Mobile ↔ Desktop):**
+  - `bucketCursors` / `themeCursors`: `Math.max(local, remote)` per key (cursors never regress).
+  - `rushRecords` / `bestStreak` / `totalSolved` / `totalAttempted`: `Math.max(local, remote)` (with counter reconciliation).
+  - `glicko` and `preferences`: latest `glicko.lastUpdatedAt` / `updatedAt` wins.
+  - `seen_puzzles` and `dailyCompleted`: set union by `puzzle_id` / date (`'solved'` wins ties at equal timestamps).
+  - `mistake_queue`: newest `updatedAt` wins per `puzzleId` while preserving `Math.max(failCount)` and `Math.max(lastFailedAt)`.
+
+### 4.3 Cross-Session Anti-Repetition Guarantee (Mobile & Desktop)
+
+To ensure a player never loops back to the start of a shard when switching devices or receives puzzles already solved in another mode, `src/core/selector.ts` layers **3 guarantees**:
+
+1. **Deterministic Bijective Permutation per Profile & Shard:**
+   For a shard of length `N` and key `shardKey` (e.g., `"r_1500"` or `"theme:fork"`):
+   - Derive `h1 = fnv1a32(profile.seed + ':' + shardKey + ':o')` and `h2 = fnv1a32(profile.seed + ':' + shardKey + ':s')`.
    - `offset = h1 % N`.
-   - `stride` = menor inteiro `>= (h2 % (N - 1)) + 1` tal que `gcd(stride, N) === 1`.
-   - Posição mapeada: `rowIndex(cursor) = (offset + cursor * stride) % N`.
-   - **Propriedade matemática:** por ser uma bijeção em `ℤ_N`, percorre **100% dos N puzzles em ordem exclusiva daquele perfil sem repetir nenhum** antes de completar o ciclo.
-2. **Cursor Persistido e Sincronizado por Bucket e Tema (`bucketCursors` / `themeCursors`):**
-   - Cada puzzle entregue incrementa `cursor` no IndexedDB e envia no próximo `push` ao Turso. Ao abrir no outro dispositivo, continua exatamente do próximo `cursor` em **O(1)**.
-   - No modo **Ranqueado**, seleciona o bucket alvo com leve dispersão (`70%` no bucket do `glicko.rating`, `15%` em `-100`, `15%` em `+100`, respeitando bordas `400..2800`).
-   - No modo **Tema com faixa `[minRating, maxRating]`**, fatia o sub-array contíguo em O(log N) (ordenado por `rating ASC, id ASC`) e aplica a mesma permutação sobre o slice, pulando IDs já vistos.
-3. **Filtro Global por `Set<string>` (`seen_puzzles`):**
-   - Antes de entregar `rows[rowIndex(cursor)]`, verifica `!seenSet.has(puzzle.id)`. Garante que um puzzle visto em **Tema**, **Rush** ou **Diário** nunca se repita no **Ranqueado** (e vice-versa), inclusive após troca de dispositivo ou atualização de `datasetVersion`.
-   - Se um bucket se esgotar (`cursor >= N`), expande para buckets adjacentes (`±100`).
+   - `stride` = smallest integer `>= (h2 % (N - 1)) + 1` such that `gcd(stride, N) === 1`.
+   - Mapped index: `rowIndex(cursor) = (offset + cursor * stride) % N`.
+   - **Mathematical guarantee:** Because this is a bijection on `ℤ_N`, it visits **100% of the N puzzles in a unique order per profile with zero repeats** before wrapping.
+2. **Persisted & Synced Cursors per Bucket and Theme (`bucketCursors` / `themeCursors`):**
+   - Each delivered puzzle advances `cursor` in IndexedDB and syncs to Postgres on the next debounced push. Opening the app on another device resumes at the exact next `cursor` in **O(1)**.
+   - In **Ranked** mode, selects the target bucket with gentle spread (`70%` at `glicko.rating`'s bucket, `15%` at `-100`, `15%` at `+100`, clamped to `400..2800`).
+   - In **Theme** mode with rating filter `[minRating, maxRating]`, binary-searches the contiguous slice in O(log N) (`rating ASC, id ASC`) and applies the bijective permutation over that slice, skipping already-seen IDs.
+3. **Global `Set<string>` Filter (`seen_puzzles`):**
+   - Before delivering `rows[rowIndex(cursor)]`, verifies `!seenSet.has(puzzle.id)`. Guarantees a puzzle seen in **Themes**, **Rush**, or **Daily** will never reappear in **Ranked** (and vice versa), even across devices or dataset version bumps.
+   - If a bucket is exhausted (`cursor >= N`), selection expands smoothly to adjacent buckets (`±100`).
 
-### 4.4 Backup Portátil Opcional para Visitantes (`PC1-...`)
+### 4.4 Intentionally Excluded from MVP: Portable Export Codes (`TransferModal` / `PC1-...`)
 
-Mesmo com a sincronização em nuvem no MVP, visitantes sem conta ainda podem transferir/exportar progresso via `TransferModal` usando um payload compacto `PC1-...` (`JSON -> deflate-raw via CompressionStream -> Base64URL`, ~250–600 chars) contendo `seed`, `glicko`, `rushRecords`, `bucketCursors`, `themeCursors`, `dailyCompleted` e até 100 entradas recentes da `mistake_queue`, compartilhável por código ou link `https://<dominio>/#import=PC1-...`.
+`TransferModal`, the `PC1-...` `CompressionStream` Base64URL backup codec, and `#import=` hash routing are **intentionally excluded from the MVP**. Creating a lightweight account (Nickname + Password/PIN, no email required) takes ~10 seconds and automatically migrates all local guest progress into PostgreSQL, eliminating manual export/import complexity and dead code.
 
 ---
 
-## 5. Estratégia Mobile-First & PWA
+## 5. Mobile-First Strategy, PWA & Caching Hygiene
 
-### 5.1 Breakpoints & Layout de Tela Única sem Scroll
+### 5.1 Breakpoints & Zero-Scroll Single-Screen Layout
 
-Prioridade absoluta ao uso com uma mão no celular (`360×740` até `430×932`), garantindo que o tabuleiro **nunca cause scroll vertical**:
+Designed first for one-handed mobile play (`360×740` up to `430×932`), ensuring the chessboard **never induces vertical scroll**:
 
-- Container raiz da tela de jogo: `height: 100dvh` (fallback `100vh`), `overflow: hidden`, `overscroll-behavior: none` (bloqueia pull-to-refresh ao arrastar peças).
-- **Mobile Portrait (`< 768px`):** pilha vertical exata sem overflow:
-  1. **Header compacto (`44px`):** marca `pchess`, métrica principal (Rating / Tempo+Vidas / Progresso), chip discreto de erros pendentes + status sync, e botão de Perfil/Conta.
-  2. **Faixa de status / EvalBar (`32px`):** turno ("Sua vez — Brancas"), feedback imediato de acerto/erro; em modo `analyzing`, vira `EvalBar` horizontal fina (`+2.4` / `M3`).
-  3. **Tabuleiro quadrado central:** `size = min(100vw, calc(100dvh - 204px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))` — garante casas ≥ `44×44px` em telas de `360px`.
-  4. **Barra de ações táteis (`48px`):** botões grandes (`min-h-[44px]`): Dica, Solução / Analisar, Próximo (com barra de countdown sutil quando `autoAdvance` estiver ativo).
-  5. **Bottom Nav (`56px + env(safe-area-inset-bottom)`):** 4 abas fixas para o polegar (**Ranqueado**, **Rush**, **Temas**, **Diário**; o modo **Revisar erros** abre em 1 toque pelo chip do header ou card no topo de **Temas**).
-- **Tablet (`768px–1023px`) e Desktop (`>= 1024px`):**
-  - Bottom Nav vira **Sidebar Rail** à esquerda (`72px` tablet / `220px` desktop) incluindo entrada direta para **Revisar erros** com badge.
-  - Grid de 2 colunas: `[EvalBar vertical 16px (em análise) + Tabuleiro min(78dvh, 640px)]` à esquerda + **Painel lateral (`340px`)** à direita com status, controles, toggle rápido de auto-avanço, estatísticas e `AnalysisDrawer` acoplado.
+- Root gameplay container: `height: 100dvh` (fallback `100vh`), `overflow: hidden`, `overscroll-behavior: none` (prevents pull-to-refresh while dragging pieces).
+- **Mobile Portrait (`< 768px`):** exact vertical stack with zero overflow:
+  1. **Compact Header (`44px`):** `pchess` mark, primary metric (Rating / Clock+Lives / Progress), subtle due-mistakes chip + sync indicator, and Profile/Account trigger.
+  2. **Status / Eval Strip (`32px`):** turn prompt (e.g., `"Sua vez — Brancas"`), instant solve/error feedback; morphs into a slim horizontal `EvalBar` (`+2.4` / `M3`) during `analyzing`.
+  3. **Centered Square Board:** `size = min(100vw, calc(100dvh - 204px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))` — keeps squares ≥ `44×44px` on `360px`-wide phones.
+  4. **Touch Action Bar (`48px`):** thumb-friendly buttons (`min-h-[44px]`): Dica, Solução / Analisar, Próximo (with subtle countdown bar when `autoAdvance` is enabled).
+  5. **Bottom Nav (`56px + env(safe-area-inset-bottom)`):** 4 fixed thumb-zone tabs (**Ranqueado**, **Rush**, **Temas**, **Diário**; **Revisar erros** opens in 1 tap from the header chip or the featured card atop **Temas**).
+- **Tablet (`768px–1023px`) & Desktop (`>= 1024px`):**
+  - Bottom Nav transitions to a left **Sidebar Rail** (`72px` tablet / `220px` desktop) with a direct badged link to **Revisar erros**.
+  - 2-column workspace: `[16px vertical EvalBar (in analysis) + Board min(78dvh, 640px)]` on the left + **`340px` side panel** on the right with status, controls, quick auto-advance toggle, stats, and docked `AnalysisDrawer`.
 
-### 5.2 Gestos Touch & Interação no Tabuleiro (`PuzzleBoard.tsx`)
+### 5.2 Touch Gestures & Board Interaction (`PuzzleBoard.tsx`)
 
-- CSS obrigatório no container do tabuleiro: `touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;`.
-- **Interação híbrida Drag + Tap-to-Move (primeira classe no celular):**
-  - Tocar numa peça própria seleciona a casa e renderiza indicadores visuais nas casas legais (`chess.moves({ square, verbose: true })`).
-  - Segundo toque numa casa destino válida executa o lance; tocar noutra peça própria troca a seleção; tocar fora limpa.
-  - Arrastar (`onPieceDrop` do `react-chessboard` v5 via `options`) funciona em paralelo; `allowDragging` é desabilitado fora de `player_turn` / `analyzing`.
-- **Promoção:** `PromotionModal` posicionado próximo à casa de promoção com 4 alvos táteis (`≥ 52×52px`).
-- **Feedback háptico (Android):** `navigator.vibrate?.(12)` no lance/acerto e `navigator.vibrate?.([25, 35, 25])` no erro (degrada silenciosamente no iOS).
+- Mandatory CSS on the board container: `touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;`.
+- **First-class hybrid Drag + Tap-to-Move:**
+  - Tapping a friendly piece selects it and renders legal target indicators (`chess.moves({ square, verbose: true })`).
+  - Tapping a legal target square plays the move; tapping another friendly piece switches selection; tapping elsewhere clears selection.
+  - Dragging (`onPieceDrop` via `react-chessboard` v5 `options`) works concurrently; `allowDragging` is disabled outside `player_turn` / `analyzing`.
+- **Promotion:** `PromotionModal` anchored near the promotion square with 4 large touch targets (`≥ 52×52px`).
+- **Haptic feedback (Android):** `navigator.vibrate?.(12)` on move/solve and `navigator.vibrate?.([25, 35, 25])` on error (gracefully ignored on iOS).
 
-### 5.3 Web Audio com Unlock no Primeiro Toque (`src/audio/sound-manager.ts`)
+### 5.3 Web Audio with First-Touch Unlock (`src/audio/sound-manager.ts`)
 
-- iOS Safari e Chrome Android bloqueiam `AudioContext` até a 1ª interação do usuário.
-- No bootstrap, registrar listener global `{ once: true, capture: true }` em `pointerdown` e `keydown` que instancia/retoma o `AudioContext` (`ctx.resume()`) e dispara um buffer silencioso de 1 sample (requisito iOS WebKit).
-- Todos os efeitos (`move`, `capture`, `check`, `correct`, `wrong`, `rushTick`, `finish`) são sintetizados em Web Audio com envelopes curtos (< 80 ms): **0 KB de assets de áudio**, latência < 10 ms e 100% offline. Respeita `profile.preferences.soundEnabled`.
+- iOS Safari and Chrome Android suspend `AudioContext` until the first user gesture.
+- At bootstrap, register a global `{ once: true, capture: true }` listener on `pointerdown` and `keydown` to instantiate/resume `AudioContext` (`ctx.resume()`) and play a 1-sample silent buffer (iOS WebKit unlock requirement).
+- All effects (`move`, `capture`, `check`, `correct`, `wrong`, `rushTick`, `finish`) are synthesized in Web Audio with short envelopes (< 80 ms): **0 KB of audio files**, < 10 ms latency, 100% offline, honoring `profile.preferences.soundEnabled`.
 
-### 5.4 PWA Instalável & Cache Offline (`vite-plugin-pwa`)
+### 5.4 Installable PWA, Vercel Routing & Cache Hygiene
 
 - **`public/manifest.webmanifest`:**
-  - `name`: `"pchess — Puzzles de Xadrez"`, `short_name`: `"pchess"`, `start_url`: `"/"`, `display`: `"standalone"`, `orientation`: `"portrait-primary"`, `theme_color`: `"#1d1c1a"`, `background_color`: `"#1d1c1a"`, ícones `192x192`, `512x512` e `maskable`.
-- **Suporte iOS Safari (`index.html`):**
+  - `name`: `"pchess — Puzzles de Xadrez"`, `short_name`: `"pchess"`, `start_url`: `"/"`, `display`: `"standalone"`, `orientation`: `"portrait-primary"`, `theme_color`: `"#1d1c1a"`, `background_color`: `"#1d1c1a"`, icons `192x192`, `512x512`, and `maskable`.
+- **iOS Safari metadata (`index.html`):**
   - `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
   - `<meta name="apple-mobile-web-app-capable" content="yes">`
   - `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`
   - `<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">`
-- **UX de instalação (`usePwaInstall`):** captura `beforeinstallprompt` no Android/Chrome; no iOS Safari fora do modo standalone, exibe dica compacta de 1 linha ("Compartilhar → Adicionar à Tela de Início").
-- **Políticas de Cache do Service Worker (Workbox):**
+- **Install UX (`usePwaInstall`):** captures `beforeinstallprompt` on Android/Chrome; on non-standalone iOS Safari, displays a compact 1-line tip (*"Compartilhar → Adicionar à Tela de Início"*).
 
-| Padrão de URL | Estratégia | Limite / Comportamento |
+**`vercel.json` Routing, Caching & Bundle Rules:**
+- **Function bundling (`functions`):** `api/[...route].ts` sets `excludeFiles` to exclude `@electric-sql/pglite` (and static `public/data/**`, `public/engine/**`) so PGlite WASM is never bundled into the Vercel Function.
+- **SPA Rewrite:** Rewrites client routes to `/index.html` while **explicitly excluding `/api/*`, `/data/*`, `/engine/*`, and requests with file extensions** (e.g., `"/((?!api/|data/|engine/|.*\\..*).*)"` → `"/index.html"`), preventing missing data/engine assets from silently returning HTML.
+- **HTTP `Cache-Control` Headers:**
+  - `/data/manifest.json` and `/data/daily.json`: `public, max-age=300, stale-while-revalidate=86400` (**never `immutable`** — allows dataset refreshes and daily calendar updates without stale lock-in).
+  - `/data/buckets/:path*` and `/data/themes/:path*`: `public, max-age=86400, stale-while-revalidate=604800` (or `immutable` when requested with `?v=<manifest.version>`).
+  - `/engine/:path*`: `public, max-age=31536000, immutable`.
+  - `/api/:path*`: `no-store` (also enforced in `api/[...route].ts`).
+
+**Service Worker Caching Policies (Workbox via `vite-plugin-pwa`):**
+- `workbox.globIgnores: ['data/**', 'engine/**']` (prevents precaching ~38 MB of puzzle shards or Stockfish WASM during SW install).
+- `workbox.navigateFallbackDenylist: [/^\/api\//, /^\/data\//, /^\/engine\//]`.
+
+| URL Pattern | Workbox Strategy | Limit / Behavior |
 |---|---|---|
-| App Shell (`index.html`, JS, CSS, ícones) | `Precache` (gerado no build) | Atualização em background + banner "Nova versão pronta". |
-| `/api/*` | `NetworkOnly` | Nunca cachear endpoints de auth/sync no SW; resiliência offline é gerida pelo IndexedDB + `sync_queue`. |
-| `/data/manifest.json`, `/data/daily.json` | `StaleWhileRevalidate` | Abre instantâneo offline e atualiza silenciosamente quando online. |
-| `/data/buckets/*.json`, `/data/themes/*.json` | `CacheFirst` | Shards imutáveis por versão; LRU de **máx. 35 arquivos** (~25 MB) para respeitar cota WebKit/iOS. |
-| `/engine/stockfish-lite-single.*` | `CacheFirst` | Baixado apenas sob demanda ao abrir *Analisar* pela 1ª vez; depois funciona 100% offline. |
+| App Shell (`index.html`, JS, CSS, icons) | `Precache` (generated at build) | Excludes `data/**` and `engine/**`; background updates with reload banner. |
+| `/api/*` | `NetworkOnly` | Never cached by the Service Worker; offline resilience is handled by IndexedDB + `lastSyncedAt` delta sync. |
+| `/data/manifest.json`, `/data/daily.json` | `StaleWhileRevalidate` | Instant offline boot with background refresh matching the `max-age=300` origin policy. |
+| `/data/buckets/*.json`, `/data/themes/*.json` | `CacheFirst` | LRU capped at **`maxEntries: 20`** to stay safely within iOS/WebKit storage quotas. |
+| `/engine/stockfish-lite-single.*` | `CacheFirst` | Lazy-fetched only on first *Analisar* click; fully offline thereafter. |
 
 ---
 
-## 6. Plano de Execução Paralela com Workers
+## 6. Parallel Worker Execution Plan
 
-Com os protótipos visuais (`brand/brand-preview.html`, `mock-preview.html`, `mock-auth.html`) aprovados, a implementação executa em **3 ondas com propriedade exclusiva de arquivos** (zero conflito de merge entre workers simultâneos):
+With visual prototypes approved (`brand/brand-preview.html`, `docs/mocks/mock-preview.html`, `docs/mocks/mock-auth.html`), implementation executes in **3 waves with strict exclusive file ownership** (zero merge conflicts between concurrent workers):
 
-### Onda 0 — Base, Tokens Canônicos & Contratos Congelados (1 Worker, bloqueante curto)
+### Wave 0 — Foundation, Canonical Tokens & Frozen Contracts (1 Worker, short blocker)
 
-| Trilha | Escopo Exclusivo de Arquivos | Critério de Pronto (DoD) |
+| Track | Exclusive File Scope | Definition of Done (DoD) |
 |---|---|---|
-| **W0: Scaffold, PWA, Vercel & Contratos** | `package.json`, `tsconfig.json`, `vite.config.ts`, `vercel.json`, `index.html`, `public/manifest.webmanifest`, `public/icons/*`, `scripts/copy-stockfish.mjs`, `src/styles/*`, `src/types/*`, `tests/fixtures/sample-data/*` | `npm run build` e `npx tsc --noEmit` passam; `src/styles/tokens.css` espelha exatamente os tokens de `brand/brand-preview.html` incluindo os 3 tabuleiros (`clube` `#ebecd0/#739552`, `nogueira` `#ecd8b8/#a97a54`, `ardosia` `#dee3e6/#7e96a3`); `src/types/*` congelados (`BoardTheme`, `MistakeEntry`, `autoAdvance`, `auth.ts`); `vercel.json` preserva `/api/*`; `stockfish-lite-single` copiado para `public/engine/`; micro-dataset sample disponível em `public/data/`. |
+| **W0: Scaffold, PWA, Vercel & Contracts** | `package.json`, `tsconfig.json`, `vite.config.ts`, `vercel.json`, `.env.example`, `.gitignore`, `index.html`, `public/manifest.webmanifest`, `public/icons/*`, `scripts/copy-stockfish.mjs`, `src/styles/*`, `src/types/*`, `tests/fixtures/sample-data/*`, moving prototypes to `docs/mocks/*` | `pnpm build` and `tsc --noEmit` pass; `src/styles/tokens.css` mirrors `brand/brand-preview.html` including the 3 board themes (`clube`, `nogueira`, `ardosia`); `src/types/*` frozen (`InitialRating`, `BoardTheme`, `MistakeEntry`, `lastSyncedAt`, `autoAdvance`, `auth.ts`, no `BackupPayload`); `vercel.json` configures `excludeFiles` for PGlite, non-immutable `max-age=300, stale-while-revalidate=86400` on `manifest.json`/`daily.json`, and SPA rewrites excluding `/api/*`, `/data/*`, `/engine/*`, and static files; `vite.config.ts` mounts `api/[...route].ts` in dev and sets Workbox `globIgnores: ['data/**', 'engine/**']`, `/api/*` `NetworkOnly`, and shard LRU `maxEntries: 20`; `stockfish-lite-single` copied to `public/engine/`. |
 
-### Onda 1 — 5 Workers em Paralelo Total (arquivos 100% disjuntos)
+### Wave 1 — 5 Fully Parallel Workers (100% disjoint file ownership)
 
-| Trilha | Escopo Exclusivo de Arquivos | Critério de Pronto (DoD) |
+| Track | Exclusive File Scope | Definition of Done (DoD) |
 |---|---|---|
-| **W1: ETL & Dataset Lichess CC0** | `scripts/etl/*`, geração de `public/data/*` | `build-dataset.mjs` processa `lichess_db_puzzle.csv.zst` em streaming com Node 24 Zstd nativo (e suporta `--sample`); gera ~150k puzzles, 25 buckets, os **73 temas oficiais** em PT-BR e `daily.json`; `verify-dataset.mjs` valida 0 duplicatas, exatamente 73 slugs, pisos de temas e orçamento (~345 KB inicial). |
-| **W2: Backend Auth & Sync (Vercel + Turso)** | `api/*`, `tests/api/*` | 6 Vercel Functions (`auth/{register,login,logout,me}`, `sync/{pull,push}`) + `api/_lib/{db,schema.sql,auth,merge}.ts`; driver `@libsql/client` funcionando com SQLite local (`file:./.local/pchess.db`) em dev/CI e Turso em produção; `scrypt` + cookie `HttpOnly`; migração de visitante no registro; merge seguro de cursores, `seen_puzzles` e `mistake_queue`; suíte `tests/api/*` verde em Vitest. |
-| **W3: Core Engine, Glicko-2, SRS & Storage** | `src/core/*`, `src/storage/*`, `src/audio/*`, `tests/unit/*` | Máquina de estados com exceção oficial de **mate em 1**; Glicko-2, `srs.ts` (Leitner 0..4), Rush engine, Daily, permutação bijetiva anti-repetição, codec `PC1-...`; IndexedDB (`profiles`, `seen_puzzles`, `mistake_queue`, `attempts`, `sync_queue`) + `LocalOnlyAdapter` e `RemoteSyncAdapter` (push/pull offline-first); Web Audio unlock; 100% verde em `vitest`. |
-| **W4: Stockfish WASM & Análise** | `src/workers/*`, `src/hooks/useStockfish.ts`, `src/components/board/EvalBar.tsx`, `src/components/analysis/AnalysisDrawer.tsx` | Worker carrega `/engine/stockfish-lite-single.js` sob demanda (`MultiPV=2`, profundidade 16 / `movetime 1500ms`), cancela buscas anteriores em troca rápida de lance, converte score `cp`/`mate` sempre pela perspectiva das Brancas na `EvalBar` e expõe setas dos 2 melhores lances. |
-| **W5: UI Mobile-First, Auth, Tabuleiro & Modos** | `src/main.tsx`, `src/App.tsx`, `src/hooks/{useAuth,useProfile,usePuzzleSession,usePwaInstall}.ts`, `src/components/{layout,auth,board/PuzzleBoard,board/PromotionModal,profile}/*`, `src/features/*` | Layout fiel a `brand/brand-preview.html`, `mock-preview.html` e `mock-auth.html`; `AuthModal` (Entrar / Criar conta / Visitante + migração); `PuzzleBoard` (`react-chessboard` v5 `options`, drag + tap-to-move, `touch-action: none`, temas `clube`/`nogueira`/`ardosia`); 4 modos + `ReviewView` ("Revisar meus erros") + toggle de auto-avanço cancelável. |
+| **W1: Lichess CC0 ETL & Dataset** | `scripts/etl/*`, generated `public/data/*` | `build-dataset.mjs` streams `lichess_db_puzzle.csv.zst` via Node 24 native Zstd (and supports `--sample`); builds ~150k puzzles, 25 buckets, all **73 official themes** (with PT-BR labels), and `daily.json`; `verify-dataset.mjs` asserts 0 duplicates, exactly 73 slugs, theme floors, and ~345 KB initial mobile payload. |
+| **W2: Backend Auth & Sync (Vercel Postgres / PGlite)** | `api/[...route].ts`, `api/_lib/*`, `tests/api/*` | Single catch-all Web `Request`/`Response` router handling `/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`; `pg` + `attachDatabasePool` for `POSTGRES_URL`/`DATABASE_URL` and lazy dynamic `@electric-sql/pglite` when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` dev, `memory://` Vitest); PostgreSQL DDL (`BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `JSONB`, `auth_attempts`), `$1..$N` queries, and `UNNEST` batch upserts; Nickname `^[a-zA-Z0-9_]{3,20}$`, Password `4–128` chars (`scrypt` + `timingSafeEqual`), `initialRating` (`800 \| 1200 \| 1600`), `rememberMe` (`30d` vs session cookie), rate limiting, `Cache-Control: no-store`, `Content-Type: application/json`, `Origin`/`Host` validation, `<= 500` push cap, zero demo accounts; `tests/api/*` green in Vitest. |
+| **W3: Core Engine, Glicko-2, SRS & Storage** | `src/core/*`, `src/storage/*`, `src/audio/*`, `tests/unit/*` | State machine with official Lichess **mate-in-1** exception; Glicko-2, `srs.ts` (Leitner 0..4), Rush engine, Daily, bijective anti-repetition selector, `CompactPuzzleRow` hydration (no `PC1-...` codec); 4-store IndexedDB (`profiles`, `seen_puzzles`, `mistake_queue`, `attempts` — no `sync_queue`) + single `sync-client.ts` pushing `updatedAt > lastSyncedAt` deltas (`<= 500`/batch) with 15–30s debounce / ~5 puzzles / `pagehide` / `online`; Web Audio first-touch unlock; 100% green in Vitest. |
+| **W4: Stockfish WASM & Post-Puzzle Analysis** | `src/workers/*`, `src/hooks/useStockfish.ts`, `src/components/board/EvalBar.tsx`, `src/components/analysis/AnalysisDrawer.tsx` | Worker lazy-loads `/engine/stockfish-lite-single.js` (`MultiPV=2`, depth 16 / `movetime 1500ms`), cancels stale searches on rapid move stepping, normalizes `cp`/`mate` scores to White's perspective in `EvalBar`, and exposes arrows for the top 2 lines. |
+| **W5: Mobile-First UI, Auth, Board & Modes** | `src/main.tsx`, `src/App.tsx`, `src/hooks/{useAuth,useProfile,usePuzzleSession,usePwaInstall}.ts`, `src/components/{layout,auth,board/PuzzleBoard,board/PromotionModal,profile/ProfileModal}/*`, `src/features/*` | Faithful `pt-BR` UI matching `brand/brand-preview.html`, `docs/mocks/mock-preview.html`, and `docs/mocks/mock-auth.html`; `AuthModal` (Sign In / Create Account with `initialRating` & `rememberMe` / Guest + migration; **zero demo buttons**); no `TransferModal`; `PuzzleBoard` (`react-chessboard` v5 `options`, drag + tap-to-move, `touch-action: none`, `clube`/`nogueira`/`ardosia` themes); all 4 main tabs + `ReviewView` (*Revisar meus erros*) + cancellable auto-advance toggle. |
 
-### Onda 2 — Integração, QA E2E & Auditoria Mobile/PWA (1 Worker)
+### Wave 2 — Integration, E2E QA & Mobile/PWA Audit (1 Worker)
 
-| Trilha | Escopo Exclusivo de Arquivos | Critério de Pronto (DoD) |
+| Track | Exclusive File Scope | Definition of Done (DoD) |
 |---|---|---|
-| **W6: Integração & QA E2E** | `tests/e2e/*` + ajustes pontuais de cola entre trilhas | Playwright verde em **Mobile (`390×844` touch)** e **Desktop (`1280×800`)** cobrindo: (1) fluxo visitante → migração automática ao criar conta (Apelido + Senha/PIN) e login em 2º contexto sincronizando rating/cursores/erros sem repetir puzzles; (2) Ranqueado + Glicko-2 + auto-avanço opcional (e cancelamento ao clicar *Analisar*); (3) aceitação de mate-em-1 alternativo; (4) Rush 3m/5m/Sobrevivência; (5) filtro dos 73 Temas + faixa de rating; (6) Puzzle do Dia + análise Stockfish pós-puzzle; (7) "Revisar meus erros" (SRS Leitner promovendo e rebaixando caixas); (8) jogo offline via Service Worker com drenagem de `sync_queue` ao reconectar e zero overflow vertical no tabuleiro mobile. |
+| **W6: Integration & E2E QA** | `tests/e2e/*` + targeted glue fixes across tracks | Playwright green on **Mobile (`390×844` touch)** and **Desktop (`1280×800`)** covering: (1) guest → automatic migration on account creation (`initialRating` + `rememberMe`) and login in a 2nd context syncing rating/cursors/mistakes without repeating puzzles; (2) Ranked + Glicko-2 + optional auto-advance (and cancellation on *Analisar*); (3) alternate mate-in-1 acceptance; (4) Rush `3m`/`5m`/`Survival`; (5) all 73 Themes + rating range filter; (6) Daily Puzzle + lazy Stockfish post-puzzle analysis; (7) Mistake Review (Leitner SRS box promotion & demotion); (8) offline gameplay via Service Worker with `updatedAt > lastSyncedAt` delta sync on reconnect, auth rate-limit/security verification, and zero vertical overflow on mobile. |
 
-### Regras de Despacho para a Onda 1
-- Todos os workers da Onda 1 **leem `docs/architecture.md` e `src/types/*` como contrato imutável**.
-- Se W5 precisar de ajuste em assinatura de `src/core/*`, `src/storage/*` ou `api/*`, comunica via coordenador em vez de editar arquivos fora da sua trilha.
-- W1 pode rodar o download/ETL dos 150k puzzles em paralelo enquanto W2, W3, W4 e W5 desenvolvem e testam contra o micro-dataset `--sample` de W0 e o SQLite local.
+### Wave 1 Dispatch Rules
+- Every Wave 1 worker **treats `docs/architecture.md` and `src/types/*` as immutable contracts**.
+- If W5 needs a signature change in `src/core/*`, `src/storage/*`, or `api/*`, it coordinates through the orchestrator instead of editing files outside its track.
+- W1 can run the full 150k ETL pipeline in parallel while W2, W3, W4, and W5 develop and test against `pnpm etl:sample` and local PGlite.

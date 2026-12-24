@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  applyServerSyncSnapshot,
+  chunkSyncDeltas,
+  exportGuestMigrationBundle,
+  getActiveProfileId,
+  getDeltasSince,
+  getOrCreateActiveProfile,
+  loadMistakes,
+  loadRecentAttempts,
+  loadSeenSet,
+  markPuzzleSeen,
+  resetStorageForTests,
+  saveAttempt,
+  saveProfile,
+  upsertMistake,
+} from '@/storage';
+import type { MistakeEntry, SyncPullResponse } from '@/types';
+
+const SAMPLE_MISTAKE: MistakeEntry = {
+  puzzleId: 'sp002',
+  bucketKey: 'r_400',
+  puzzleRating: 465,
+  themes: ['backRankMate'],
+  failCount: 1,
+  successStreak: 0,
+  box: 0,
+  nextReviewAt: 1000,
+  lastFailedAt: 1000,
+  updatedAt: 1500,
+  mastered: false,
+  cachedRow: [
+    'sp002',
+    '6k1/2p2ppp/8/8/8/8/5PPP/RR4K1 b - - 0 1',
+    'c7c6 b1b8',
+    465,
+    72,
+    [6],
+    'sample002/black#42',
+  ],
+};
+
+describe('profile-store & delta sync', () => {
+  beforeEach(async () => {
+    await resetStorageForTests();
+  });
+
+  it('creates a clean guest profile with defaults and persists it', async () => {
+    const profile = await getOrCreateActiveProfile('2026-04-v1');
+    expect(profile.nickname).toBe('Visitante');
+    expect(profile.isGuest).toBe(true);
+    expect(profile.lastSyncedAt).toBe(0);
+    expect(profile.datasetVersion).toBe('2026-04-v1');
+    expect(profile.preferences.boardTheme).toBe('clube');
+    expect(profile.preferences.autoAdvance).toBe(false);
+    expect(profile.preferences.soundEnabled).toBe(true);
+    expect(profile.preferences.showCoordinates).toBe(true);
+    expect(getActiveProfileId()).toBe(profile.id);
+
+    const reloaded = await getOrCreateActiveProfile();
+    expect(reloaded.id).toBe(profile.id);
+    expect(reloaded.seed).toBe(profile.seed);
+  });
+
+  it('tracks seen puzzles, mistakes, attempts, and timestamp deltas (updatedAt > lastSyncedAt)', async () => {
+    const profile = await getOrCreateActiveProfile('2026-04-v1');
+
+    await markPuzzleSeen(profile.id, 'old_puzzle', 'solved', 1000);
+    await markPuzzleSeen(profile.id, 'new_puzzle', 'failed', 2500);
+    await upsertMistake(profile.id, { ...SAMPLE_MISTAKE, puzzleId: 'm_old', updatedAt: 900 });
+    await upsertMistake(profile.id, { ...SAMPLE_MISTAKE, puzzleId: 'm_new', updatedAt: 2600 });
+
+    const seenSet = await loadSeenSet(profile.id);
+    expect(seenSet.has('old_puzzle')).toBe(true);
+    expect(seenSet.has('new_puzzle')).toBe(true);
+
+    const deltas = await getDeltasSince(profile.id, 1500);
+    expect(deltas.seen.map((s) => s.puzzleId)).toEqual(['new_puzzle']);
+    expect(deltas.mistakes.map((m) => m.puzzleId)).toEqual(['m_new']);
+
+    await saveAttempt({
+      id: 'att1',
+      profileId: profile.id,
+      puzzleId: 'new_puzzle',
+      mode: 'ranked',
+      result: 'failed',
+      movesPlayed: ['b1b2'],
+      timeMs: 1200,
+      puzzleRating: 465,
+      createdAt: 2500,
+    });
+    const attempts = await loadRecentAttempts(profile.id, 10);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0].id).toBe('att1');
+  });
+
+  it('exports guest migration bundle without local cachedRow payload bloat', async () => {
+    const guest = await getOrCreateActiveProfile('2026-04-v1');
+    await markPuzzleSeen(guest.id, 'sp001', 'solved', 500);
+    await upsertMistake(guest.id, SAMPLE_MISTAKE);
+
+    const bundle = await exportGuestMigrationBundle(guest.id);
+    expect(bundle).not.toBeNull();
+    expect(bundle!.profile.id).toBe(guest.id);
+    expect(bundle!.seen).toHaveLength(1);
+    expect(bundle!.mistakes).toHaveLength(1);
+    expect(bundle!.mistakes[0].cachedRow).toBeUndefined();
+  });
+
+  it('applies server sync snapshot, preserves local cachedRow, and advances lastSyncedAt', async () => {
+    const guest = await getOrCreateActiveProfile('2026-04-v1');
+    await upsertMistake(guest.id, SAMPLE_MISTAKE);
+
+    const serverData: SyncPullResponse = {
+      profile: {
+        ...guest,
+        id: 'server-user-123',
+        nickname: 'ChessPlayer',
+        isGuest: false,
+        glicko: { ...guest.glicko, rating: 1450 },
+        lastSyncedAt: 0,
+      },
+      seen: [{ puzzleId: 'sp017', status: 'solved', updatedAt: 5000 }],
+      mistakes: [
+        {
+          ...SAMPLE_MISTAKE,
+          cachedRow: undefined,
+          failCount: 2,
+          updatedAt: 5100,
+        },
+      ],
+      serverTime: 6000,
+    };
+
+    const synced = await applyServerSyncSnapshot(serverData, guest.id);
+    expect(synced.id).toBe('server-user-123');
+    expect(synced.isGuest).toBe(false);
+    expect(synced.lastSyncedAt).toBe(6000);
+    expect(getActiveProfileId()).toBe('server-user-123');
+
+    const mistakes = await loadMistakes('server-user-123');
+    expect(mistakes).toHaveLength(1);
+    expect(mistakes[0].failCount).toBe(2);
+    expect(mistakes[0].cachedRow).toEqual(SAMPLE_MISTAKE.cachedRow);
+
+    const seenSet = await loadSeenSet('server-user-123');
+    expect(seenSet.has('sp017')).toBe(true);
+
+    // Ensure profile edits don't lose watermark.
+    const saved = await saveProfile({ ...synced, streak: 5 });
+    expect(saved.lastSyncedAt).toBe(6000);
+    expect(saved.streak).toBe(5);
+  });
+
+  it('chunks sync deltas strictly under the 500-item server cap', () => {
+    const seen = Array.from({ length: 620 }, (_, i) => ({
+      puzzleId: `p${i}`,
+      status: 'solved' as const,
+      updatedAt: i + 1,
+    }));
+    const mistakes = Array.from({ length: 130 }, (_, i) => ({
+      ...SAMPLE_MISTAKE,
+      puzzleId: `m${i}`,
+    }));
+
+    const batches = chunkSyncDeltas(seen, mistakes, 500);
+    expect(batches).toHaveLength(2);
+    expect(batches[0].seen.length + batches[0].mistakes.length).toBe(500);
+    expect(batches[1].seen.length + batches[1].mistakes.length).toBe(250);
+  });
+});

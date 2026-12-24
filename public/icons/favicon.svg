@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="pchess">
+  <title>pchess</title>
+  <defs>
+    <clipPath id="pchess-icon-clip">
+      <rect width="64" height="64" rx="14"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#pchess-icon-clip)">
+    <rect width="64" height="64" fill="#22201d"/>
+    <rect x="0" y="0" width="32" height="32" fill="#322f2a"/>
+    <rect x="32" y="32" width="32" height="32" fill="#322f2a"/>
+  </g>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ebecd0" stroke-opacity="0.14" stroke-width="1.5"/>
+  <path
+    fill="#81b64c"
+    fill-rule="evenodd"
+    d="M 18 12 H 34 A 14 14 0 0 1 34 40 H 25 V 50 A 2 2 0 0 1 23 52 H 18 A 2 2 0 0 1 16 50 V 14 A 2 2 0 0 1 18 12 Z M 25 20 H 34 A 6 6 0 0 1 34 32 H 25 Z"
+  />
+  <rect x="39" y="43" width="9" height="9" rx="2" fill="#ebecd0"/>
+</svg>

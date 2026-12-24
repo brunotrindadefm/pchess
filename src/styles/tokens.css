@@ -1,0 +1,75 @@
+/* Canonical visual tokens extracted from brand/brand-preview.html */
+:root {
+  /* Surfaces */
+  --bg-canvas: #1d1c1a;
+  --bg-surface: #272522;
+  --bg-deep: #171614;
+  --bg-elevated: #302d29;
+  --border-subtle: rgba(235, 236, 208, 0.11);
+  --border-strong: rgba(235, 236, 208, 0.2);
+
+  /* Brand & semantic accents */
+  --accent: #81b64c;
+  --accent-soft: rgba(129, 182, 76, 0.14);
+  --accent-strong: #26784d;
+  --cream: #ebecd0;
+  --text-primary: #f2f1e8;
+  --text-secondary: #aba79c;
+  --text-muted: #7e7a70;
+  --warn: #e5a00d;
+  --warn-soft: rgba(229, 160, 13, 0.16);
+  --danger: #d9483b;
+  --danger-soft: rgba(217, 72, 59, 0.16);
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  /* Canonical board theme palettes */
+  --board-clube-light: #ebecd0;
+  --board-clube-dark: #739552;
+  --board-clube-hl-light: #f5f682;
+  --board-clube-hl-dark: #baca44;
+
+  --board-nogueira-light: #ecd8b8;
+  --board-nogueira-dark: #a97a54;
+  --board-nogueira-hl-light: #f3d26b;
+  --board-nogueira-hl-dark: #c9993a;
+
+  --board-ardosia-light: #dee3e6;
+  --board-ardosia-dark: #7e96a3;
+  --board-ardosia-hl-light: #b9d98b;
+  --board-ardosia-hl-dark: #7ea862;
+
+  /* Active board theme (default: clube) */
+  --board-light: var(--board-clube-light);
+  --board-dark: var(--board-clube-dark);
+  --board-hl-light: var(--board-clube-hl-light);
+  --board-hl-dark: var(--board-clube-hl-dark);
+}
+
+[data-board-theme='clube'] {
+  --board-light: var(--board-clube-light);
+  --board-dark: var(--board-clube-dark);
+  --board-hl-light: var(--board-clube-hl-light);
+  --board-hl-dark: var(--board-clube-hl-dark);
+}
+
+[data-board-theme='nogueira'] {
+  --board-light: var(--board-nogueira-light);
+  --board-dark: var(--board-nogueira-dark);
+  --board-hl-light: var(--board-nogueira-hl-light);
+  --board-hl-dark: var(--board-nogueira-hl-dark);
+}
+
+[data-board-theme='ardosia'] {
+  --board-light: var(--board-ardosia-light);
+  --board-dark: var(--board-ardosia-dark);
+  --board-hl-light: var(--board-ardosia-hl-light);
+  --board-hl-dark: var(--board-ardosia-hl-dark);
+}

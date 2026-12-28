@@ -227,8 +227,19 @@ export function useAuth(
     }) => {
       const current = profileRef.current;
       const guestId = current?.isGuest ? current.id : undefined;
-      const guestData =
-        guestId !== undefined ? (await exportGuestMigrationBundle(guestId)) ?? undefined : undefined;
+      const bundle =
+        guestId !== undefined ? await exportGuestMigrationBundle(guestId) : null;
+      const hasGuestProgress =
+        bundle !== null &&
+        (bundle.profile.totalAttempted > 0 ||
+          bundle.profile.totalSolved > 0 ||
+          bundle.profile.rushRecords['3m'] > 0 ||
+          bundle.profile.rushRecords['5m'] > 0 ||
+          bundle.profile.rushRecords.survival > 0 ||
+          Object.keys(bundle.profile.dailyCompleted).length > 0 ||
+          bundle.seen.length > 0 ||
+          bundle.mistakes.length > 0);
+      const guestData = hasGuestProgress ? bundle : undefined;
 
       const response = await authRegister({
         nickname: params.nickname.trim(),

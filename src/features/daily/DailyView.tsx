@@ -80,17 +80,24 @@ export function DailyView({
     setLoadError(null);
     try {
       const loaded = await loadDailyShard(manifest.version);
+      if (loaded.rows.length > 0) {
+        const idx = getDailyIndex(loaded.epochDate, selectedDateRef.current, loaded.rows.length);
+        const puzzle = hydratePuzzle(loaded.rows[idx], manifest.themes);
+        sessionCtrl.loadPuzzle(puzzle);
+      }
       setShard(loaded);
       setLoading(false);
     } catch {
       setLoadError('Não foi possível carregar o Puzzle do Dia.');
       setLoading(false);
     }
-  }, [manifest.version]);
+  }, [manifest.themes, manifest.version, sessionCtrl]);
 
   useEffect(() => {
     void fetchShard();
-  }, [fetchShard]);
+    // Load daily shard once when manifest version changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manifest.version]);
 
   useEffect(() => {
     if (!shard || shard.rows.length === 0) {
@@ -98,6 +105,9 @@ export function DailyView({
     }
     const idx = getDailyIndex(shard.epochDate, selectedDateKey, shard.rows.length);
     const row = shard.rows[idx];
+    if (sessionCtrl.session.puzzle?.id === row[0]) {
+      return;
+    }
     const puzzle = hydratePuzzle(row, manifest.themes);
     sessionCtrl.loadPuzzle(puzzle);
     // eslint-disable-next-line react-hooks/exhaustive-deps

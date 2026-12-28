@@ -21,6 +21,14 @@ test.describe('Authentication & session persistence (local PGlite API)', () => {
       await page.goto('/');
       await expect(page.locator('[aria-label="Tabuleiro de xadrez"]')).toBeVisible();
 
+      // Desktop guests can open ProfileModal directly from the sidebar and close it with Escape
+      if (!isMobileViewport(page)) {
+        const guestProfileDialog = await openProfileModal(page);
+        await expect(guestProfileDialog.getByText('Perfil visitante local')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(guestProfileDialog).toBeHidden();
+      }
+
       // Open Auth modal and assert ZERO demo credentials exist on screen
       const loginDialog = await openAuthModal(page, 'login');
       await expect(loginDialog.getByText(/bruno/i)).toHaveCount(0);

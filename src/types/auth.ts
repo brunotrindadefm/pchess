@@ -50,6 +50,7 @@ export interface SyncPushPayload {
   seen: SeenDelta[];
   mistakes: MistakeEntry[];
   clientSyncAt: number;
+  since?: number;
 }
 
 export interface SyncPullResponse {

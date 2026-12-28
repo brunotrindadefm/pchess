@@ -246,4 +246,70 @@ test.describe('Ranked puzzles flow & responsiveness', () => {
       errors.dispose();
     }
   });
+
+  test('supports desktop keyboard shortcuts and keeps 375x667 mobile controls unclipped with Stockfish', async ({
+    page,
+  }) => {
+    const errors = attachErrorListeners(page);
+    try {
+      if (isMobileViewport(page)) {
+        await page.setViewportSize({ width: 375, height: 667 });
+        await page.goto('/');
+        await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Diário' }).click();
+        await expect(getBoard(page)).toBeVisible();
+        await waitForPlayerTurn(page);
+
+        await getVisibleButton(page, 'Ver solução').click();
+        await expect(
+          page.getByText('Revisando lances da solução').and(page.locator(':visible')),
+        ).toBeVisible();
+
+        await getVisibleButton(page, 'Stockfish').click();
+        await expect(getVisibleButton(page, 'Parar')).toBeVisible();
+
+        const nextBtn = getVisibleButton(page, 'Outro dia');
+        await expect(nextBtn).toBeVisible();
+        const box = await nextBtn.boundingBox();
+        expect(box).not.toBeNull();
+        // BottomNav occupies the bottom 56px; bottom action buttons must fit cleanly above it.
+        expect(box!.y + box!.height).toBeLessThanOrEqual(667 - 55);
+        await expectNoHorizontalOverflow(page);
+      } else {
+        await page.goto('/');
+        await expect(getBoard(page)).toBeVisible();
+        await waitForPlayerTurn(page);
+
+        await getVisibleButton(page, 'Ver solução').click();
+        await expect(
+          page.getByText('Revisando lances da solução').and(page.locator(':visible')),
+        ).toBeVisible();
+
+        const plyCounter = page
+          .locator('span')
+          .filter({ hasText: /^\d+\/\d+$/ })
+          .and(page.locator(':visible'))
+          .first();
+        const endText = (await plyCounter.textContent())?.trim() ?? '';
+        const [endPlyStr, totalPlyStr] = endText.split('/');
+        const endPly = Number(endPlyStr);
+        const totalPly = Number(totalPlyStr);
+
+        // Move focus away from the button so Enter triggers next-puzzle navigation cleanly.
+        await page.locator('body').click({ position: { x: 10, y: 10 } });
+        await page.keyboard.press('ArrowLeft');
+        await expect(plyCounter).toHaveText(`${endPly - 1}/${totalPly}`);
+
+        await page.keyboard.press('ArrowRight');
+        await expect(plyCounter).toHaveText(`${endPly}/${totalPly}`);
+
+        await page.keyboard.press('Enter');
+        await waitForPlayerTurn(page);
+        await expect(getVisibleButton(page, 'Dica')).toBeVisible();
+      }
+
+      assertNoUnexpectedErrors(errors);
+    } finally {
+      errors.dispose();
+    }
+  });
 });

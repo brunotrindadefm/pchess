@@ -182,10 +182,6 @@ export const soundManager = new SoundManager();
 // Bind first-touch unlock safely when running in a browser with AudioContext.
 soundManager.init();
 
-export function unlockAudio(): void {
-  soundManager.unlock();
-}
-
 export function playSound(name: SoundName, enabled?: boolean): void {
   soundManager.play(name, enabled);
 }

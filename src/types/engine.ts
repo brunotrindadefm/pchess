@@ -7,8 +7,6 @@ export interface EngineLine {
   mateIn: number | null;
   /** Principal variation moves in UCI notation. */
   pv: string[];
-  /** Optional principal variation in SAN notation. */
-  sanPv?: string[];
 }
 
 export interface EngineEval {

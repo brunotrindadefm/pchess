@@ -13,10 +13,6 @@ const IGNORED_CONSOLE_PATTERNS: RegExp[] = [
   /workbox/i,
   /sw\.js/i,
   /manifest/i,
-  // Known non-fatal React dev warning in PuzzleBoard.tsx (legal target dot uses shorthand
-  // `background` alongside `backgroundColor` on lastMove squares); left untouched here
-  // to avoid merge conflicts with the concurrent Stockfish worker.
-  /mix shorthand and non-shorthand properties.*background.*backgroundColor/i,
 ];
 
 export function isMobileViewport(page: Page): boolean {
@@ -161,7 +157,7 @@ export async function openAuthModal(
   tab: 'login' | 'register' = 'login',
 ): Promise<Locator> {
   if (!isMobileViewport(page)) {
-    await page.locator('aside').getByRole('button', { name: /Visitante/i }).click();
+    await page.locator('aside').getByRole('button', { name: 'Entrar / Criar conta', exact: true }).click();
   } else {
     await page.getByRole('button', { name: 'Abrir perfil e conta' }).click();
     const profileDialog = page.getByRole('dialog', { name: 'Perfil e preferências' });

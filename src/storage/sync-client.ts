@@ -14,7 +14,14 @@ import { applyServerSyncSnapshot, getDeltasSince } from './profile-store';
 export const SYNC_DEBOUNCE_MS = 20_000;
 export const SYNC_BATCH_PUZZLE_THRESHOLD = 5;
 export const SYNC_MAX_ITEMS_PER_PUSH = 500;
-export const SYNC_PULL_MIN_INTERVAL_MS = 60_000;
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
+/**
+ * Checks whether a serialized request body stays safely under the 64 KB browser keepalive cap.
+ */
+export function canUseKeepalive(body: string): boolean {
+  return new TextEncoder().encode(body).length < KEEPALIVE_MAX_BYTES;
+}
 
 export class SyncApiError extends Error {
   readonly status: number;
@@ -120,10 +127,12 @@ export async function syncPush(
   payload: SyncPushPayload,
   options?: { keepalive?: boolean },
 ): Promise<SyncPullResponse> {
+  const body = JSON.stringify(payload);
+  const keepalive = options?.keepalive ? canUseKeepalive(body) : undefined;
   return apiRequest<SyncPullResponse>('/api/sync/push', {
     method: 'POST',
-    body: JSON.stringify(payload),
-    keepalive: options?.keepalive,
+    body,
+    keepalive,
   });
 }
 
@@ -172,7 +181,6 @@ export interface SyncScheduler {
   stop: () => void;
   notifyActivity: (puzzlesCompletedDelta?: number) => void;
   flushNow: (options?: { keepalive?: boolean }) => Promise<void>;
-  pullIfStale: (minIntervalMs?: number) => Promise<void>;
 }
 
 /**
@@ -190,7 +198,6 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
   let pendingPuzzles = 0;
   let inFlight = false;
   let dirtyDuringFlush = false;
-  let lastPullAt = 0;
   let started = false;
 
   const setStatus = (status: SyncStatus) => {
@@ -235,6 +242,17 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
 
       let latestResponse: SyncPullResponse | null = null;
       let activeProfileSnapshot: PlayerProfile = profile;
+      const mergedSeenById = new Map<string, SeenDelta>();
+      const mergedMistakesById = new Map<string, MistakeEntry>();
+
+      const recordResponseDeltas = (response: SyncPullResponse) => {
+        for (const item of response.seen) {
+          mergedSeenById.set(item.puzzleId, item);
+        }
+        for (const item of response.mistakes) {
+          mergedMistakesById.set(item.puzzleId, item);
+        }
+      };
 
       if (batches.length === 0) {
         // Push profile metadata updates (rating, cursors, preferences) cleanly.
@@ -244,9 +262,11 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
             seen: [],
             mistakes: [],
             clientSyncAt,
+            since: activeProfileSnapshot.lastSyncedAt,
           },
           flushOpts,
         );
+        recordResponseDeltas(latestResponse);
       } else {
         for (const batch of batches) {
           latestResponse = await syncPush(
@@ -255,9 +275,11 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
               seen: batch.seen,
               mistakes: batch.mistakes,
               clientSyncAt,
+              since: activeProfileSnapshot.lastSyncedAt,
             },
             flushOpts,
           );
+          recordResponseDeltas(latestResponse);
           activeProfileSnapshot = {
             ...latestResponse.profile,
             isGuest: false,
@@ -277,8 +299,12 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
           // advance the next flush cycle instead.
           dirtyDuringFlush = true;
         } else {
-          const synced = await applyServerSyncSnapshot(latestResponse);
-          lastPullAt = Date.now();
+          const synced = await applyServerSyncSnapshot({
+            profile: latestResponse.profile,
+            seen: Array.from(mergedSeenById.values()),
+            mistakes: Array.from(mergedMistakesById.values()),
+            serverTime: latestResponse.serverTime,
+          });
           options.onProfileSynced?.(synced);
         }
       }
@@ -292,46 +318,6 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
         dirtyDuringFlush = false;
         scheduleDebounce();
       }
-    }
-  };
-
-  const pullIfStale = async (
-    minIntervalMs: number = SYNC_PULL_MIN_INTERVAL_MS,
-  ): Promise<void> => {
-    const profile = options.getProfile();
-    if (!profile || profile.isGuest) {
-      return;
-    }
-    if (isOffline()) {
-      setStatus('offline');
-      return;
-    }
-    if (inFlight || Date.now() - lastPullAt < minIntervalMs) {
-      return;
-    }
-
-    inFlight = true;
-    setStatus('syncing');
-
-    try {
-      const response = await syncPull(profile.lastSyncedAt);
-      const latestLocal = options.getProfile();
-      if (
-        latestLocal !== null &&
-        latestLocal.id === profile.id &&
-        latestLocal.updatedAt > profile.updatedAt
-      ) {
-        scheduleDebounce();
-        return;
-      }
-      const synced = await applyServerSyncSnapshot(response);
-      lastPullAt = Date.now();
-      options.onProfileSynced?.(synced);
-      setStatus('synced');
-    } catch {
-      setStatus(isOffline() ? 'offline' : 'error');
-    } finally {
-      inFlight = false;
     }
   };
 
@@ -366,6 +352,11 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
   };
 
   const handleOnline = () => {
+    const profile = options.getProfile();
+    if (!profile || profile.isGuest) {
+      setStatus('idle');
+      return;
+    }
     void flushNow();
   };
 
@@ -399,6 +390,5 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
     stop,
     notifyActivity,
     flushNow,
-    pullIfStale,
   };
 }

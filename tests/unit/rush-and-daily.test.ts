@@ -7,6 +7,7 @@ import {
   getThemeLabelPt,
   getThemesByCategory,
   RUSH_CONFIGS,
+  shouldCountRushSolve,
   THEME_CATALOG,
 } from '@/core';
 import manifest from '../fixtures/sample-data/manifest.json';
@@ -32,6 +33,24 @@ describe('rush-engine', () => {
       expect(current).toBeGreaterThanOrEqual(prev);
       prev = current;
     }
+  });
+
+  it('rejects non-clean or inactive solves in Rush scoring guard', () => {
+    expect(
+      shouldCountRushSolve({ clean: true }, { isPlaying: true, isEnding: false, lives: 3 }),
+    ).toBe(true);
+    expect(
+      shouldCountRushSolve({ clean: false }, { isPlaying: true, isEnding: false, lives: 3 }),
+    ).toBe(false);
+    expect(
+      shouldCountRushSolve({ clean: true }, { isPlaying: false, isEnding: false, lives: 3 }),
+    ).toBe(false);
+    expect(
+      shouldCountRushSolve({ clean: true }, { isPlaying: true, isEnding: true, lives: 3 }),
+    ).toBe(false);
+    expect(
+      shouldCountRushSolve({ clean: true }, { isPlaying: true, isEnding: false, lives: 0 }),
+    ).toBe(false);
   });
 });
 

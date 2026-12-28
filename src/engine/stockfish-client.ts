@@ -3,7 +3,6 @@ import {
   getFenTurn,
   parseUciBestMoveLine,
   parseUciInfoLine,
-  uciPvToSanMoves,
 } from './uci-parser';
 
 export const DEFAULT_STOCKFISH_WORKER_URL = '/engine/stockfish-lite-single.js';
@@ -108,6 +107,7 @@ export class StockfishClient {
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
 
   private idleWaiters: Array<() => void> = [];
+  private pendingReadyCount = 0;
   private isSearching = false;
   private generation = 0;
   private activeSearch: ActiveSearch | null = null;
@@ -228,9 +228,9 @@ export class StockfishClient {
       return token;
     }
 
-    // If a prior search was active, synchronize with `isready` -> `readyok` before sending
-    // the new `position fen` + `go` commands so Stockfish cannot interleave old output.
-    if (this.isSearching) {
+    // If a prior search or ready barrier is in flight, synchronize with `isready` -> `readyok`
+    // before sending the new `position fen` + `go` commands so Stockfish cannot interleave old output.
+    if (this.isSearching || this.pendingReadyCount > 0) {
       await this.waitForIdle();
       if (this.disposed || this.generation !== token || !this.worker) {
         return token;
@@ -286,6 +286,7 @@ export class StockfishClient {
       this.handshakeResolve = null;
       this.handshakeReject = null;
     }
+    this.pendingReadyCount = 0;
     this.flushIdleWaiters();
     this.terminateWorker();
   }
@@ -307,6 +308,7 @@ export class StockfishClient {
 
   private waitForIdle(): Promise<void> {
     return new Promise<void>((resolve) => {
+      this.pendingReadyCount += 1;
       this.idleWaiters.push(resolve);
       this.safePost('isready');
     });
@@ -330,6 +332,7 @@ export class StockfishClient {
     this.isReady = false;
     this.uciOkReceived = false;
     this.isSearching = false;
+    this.pendingReadyCount = 0;
     this.readyPromise = null;
 
     this.terminateWorker();
@@ -394,17 +397,24 @@ export class StockfishClient {
       return;
     }
 
-    // Synchronization barrier after `stop`
+    // Synchronization barrier after `stop`: only unblock once all pending `isready` barriers clear.
     if (line === 'readyok') {
-      this.isSearching = false;
-      this.flushIdleWaiters();
+      if (this.pendingReadyCount > 0) {
+        this.pendingReadyCount -= 1;
+      }
+      if (this.pendingReadyCount === 0) {
+        this.isSearching = false;
+        this.flushIdleWaiters();
+      }
       return;
     }
 
     // Active search output
     const bestMove = parseUciBestMoveLine(line);
     if (bestMove) {
-      this.isSearching = false;
+      if (this.pendingReadyCount === 0) {
+        this.isSearching = false;
+      }
       const search = this.activeSearch;
       if (search && search.started && search.token === this.generation) {
         this.activeSearch = null;
@@ -445,7 +455,6 @@ export class StockfishClient {
       scoreCp: parsed.scoreCp,
       mateIn: parsed.mateIn,
       pv: parsed.pv,
-      sanPv: parsed.pv.length > 0 ? uciPvToSanMoves(search.fen, parsed.pv, 6) : [],
     };
 
     search.lines.set(parsed.multipv, engineLine);

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, X } from 'lucide-react';
 import { getDailyIndex, getLocalDateKey, getRecentDateKeys, hydratePuzzle } from '@/core';
 import { loadDailyShard } from '@/storage';
 import { usePuzzleSession } from '@/hooks/usePuzzleSession';
 import type { ProfileController } from '@/hooks/useProfile';
-import type { DailyShard, DatasetManifest, PlayerProfile } from '@/types';
+import type { DatasetManifest, PlayerProfile } from '@/types';
 import { PuzzleWorkspace } from '../shared/PuzzleWorkspace';
 
 export interface DailyViewProps {
@@ -32,7 +32,7 @@ export function DailyView({
   const recentDays = useMemo(() => getRecentDateKeys(7).reverse(), []);
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
-  const [shard, setShard] = useState<DailyShard | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -75,43 +75,38 @@ export function DailyView({
     },
   });
 
-  const fetchShard = useCallback(async () => {
+  const loadPuzzle = sessionCtrl.loadPuzzle;
+
+  // Single effect loads the cached daily shard and hydrates the selected day's puzzle cleanly.
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    try {
-      const loaded = await loadDailyShard(manifest.version);
-      if (loaded.rows.length > 0) {
-        const idx = getDailyIndex(loaded.epochDate, selectedDateRef.current, loaded.rows.length);
-        const puzzle = hydratePuzzle(loaded.rows[idx], manifest.themes);
-        sessionCtrl.loadPuzzle(puzzle);
+
+    void (async () => {
+      try {
+        const shard = await loadDailyShard(manifest.version);
+        if (cancelled) {
+          return;
+        }
+        if (shard.rows.length > 0) {
+          const idx = getDailyIndex(shard.epochDate, selectedDateKey, shard.rows.length);
+          const puzzle = hydratePuzzle(shard.rows[idx], manifest.themes);
+          loadPuzzle(puzzle);
+        }
+        setLoading(false);
+      } catch {
+        if (!cancelled) {
+          setLoadError('Não foi possível carregar o Puzzle do Dia.');
+          setLoading(false);
+        }
       }
-      setShard(loaded);
-      setLoading(false);
-    } catch {
-      setLoadError('Não foi possível carregar o Puzzle do Dia.');
-      setLoading(false);
-    }
-  }, [manifest.themes, manifest.version, sessionCtrl]);
+    })();
 
-  useEffect(() => {
-    void fetchShard();
-    // Load daily shard once when manifest version changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manifest.version]);
-
-  useEffect(() => {
-    if (!shard || shard.rows.length === 0) {
-      return;
-    }
-    const idx = getDailyIndex(shard.epochDate, selectedDateKey, shard.rows.length);
-    const row = shard.rows[idx];
-    if (sessionCtrl.session.puzzle?.id === row[0]) {
-      return;
-    }
-    const puzzle = hydratePuzzle(row, manifest.themes);
-    sessionCtrl.loadPuzzle(puzzle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shard, selectedDateKey, manifest.themes]);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadPuzzle, manifest.themes, manifest.version, retryNonce, selectedDateKey]);
 
   const currentDayStatus = profile.dailyCompleted[selectedDateKey];
 
@@ -202,7 +197,7 @@ export function DailyView({
       onStepForward={sessionCtrl.handleStepForward}
       loading={loading}
       loadError={loadError}
-      onRetryLoad={() => void fetchShard()}
+      onRetryLoad={() => setRetryNonce((n) => n + 1)}
       nextLabel="Outro dia"
       panelHeader={panelHeader}
       mobileSubHeader={<div className="px-1 pb-1">{dayStrip}</div>}

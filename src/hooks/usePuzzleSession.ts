@@ -22,8 +22,14 @@ export interface PendingPromotion {
   color: 'w' | 'b';
 }
 
+export interface FirstErrorInfo {
+  reason: 'failed' | 'hint_used';
+  elapsedMs: number;
+  movesPlayed: string[];
+}
+
 export interface PuzzleSessionCallbacks {
-  onFirstError?: (puzzle: Puzzle) => void;
+  onFirstError?: (puzzle: Puzzle, info: FirstErrorInfo) => void;
   onSolved?: (puzzle: Puzzle, info: { clean: boolean; elapsedMs: number; movesPlayed: string[] }) => void;
   onWrong?: (puzzle: Puzzle, info: { elapsedMs: number; movesPlayed: string[] }) => void;
 }
@@ -54,7 +60,7 @@ function playMoveSound(prevFen: string, from: string, to: string, promotion?: Pr
   }
 }
 
-export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallbacks = {}) {
+export function usePuzzleSession(_mode: PuzzleMode, callbacks: PuzzleSessionCallbacks = {}) {
   const [session, setSession] = useState<PuzzleSessionState>({
     phase: 'loading',
     puzzle: null,
@@ -66,6 +72,7 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
     hadError: false,
     startedAt: 0,
     historyFens: [],
+    historyMoves: [],
     viewPly: 0,
   });
 
@@ -156,7 +163,7 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
       }
 
       const prevFen = current.fen;
-      const result = applyPlayerMove(current, from, to, promotion, mode);
+      const result = applyPlayerMove(current, from, to, promotion);
       if (result.outcome === 'ignored' || result.outcome === 'illegal') {
         return result.outcome;
       }
@@ -170,14 +177,18 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
 
       if (result.outcome === 'wrong') {
         playSound('wrong');
-        if (!errorNotifiedRef.current) {
-          errorNotifiedRef.current = true;
-          callbacksRef.current.onFirstError?.(current.puzzle);
-        }
-        callbacksRef.current.onWrong?.(current.puzzle, {
+        const errorInfo = {
           elapsedMs: Date.now() - current.startedAt,
           movesPlayed: [...movesPlayedRef.current],
-        });
+        };
+        if (!errorNotifiedRef.current) {
+          errorNotifiedRef.current = true;
+          callbacksRef.current.onFirstError?.(current.puzzle, {
+            reason: 'failed',
+            ...errorInfo,
+          });
+        }
+        callbacksRef.current.onWrong?.(current.puzzle, errorInfo);
         return 'wrong';
       }
 
@@ -228,7 +239,7 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
 
       return 'correct_continue';
     },
-    [mode, scheduleTimer],
+    [scheduleTimer],
   );
 
   const attemptMove = useCallback(
@@ -279,7 +290,11 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
     setHintArrow(hint.hintArrow);
     if (!errorNotifiedRef.current) {
       errorNotifiedRef.current = true;
-      callbacksRef.current.onFirstError?.(current.puzzle);
+      callbacksRef.current.onFirstError?.(current.puzzle, {
+        reason: 'hint_used',
+        elapsedMs: Date.now() - current.startedAt,
+        movesPlayed: [...movesPlayedRef.current],
+      });
     }
   }, []);
 
@@ -322,7 +337,11 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
 
     if (!errorNotifiedRef.current && current.phase !== 'solved' && current.phase !== 'analyzing') {
       errorNotifiedRef.current = true;
-      callbacksRef.current.onFirstError?.(current.puzzle);
+      callbacksRef.current.onFirstError?.(current.puzzle, {
+        reason: 'hint_used',
+        elapsedMs: Date.now() - current.startedAt,
+        movesPlayed: [...movesPlayedRef.current],
+      });
     }
 
     let next = current;

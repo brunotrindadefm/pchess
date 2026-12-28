@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Cpu, Loader2, RotateCcw } from 'lucide-react';
 import { formatEvalLabel, uciPvToSan } from '@/engine';
 import type { EngineEval, EngineLine, StockfishState } from '@/types';
@@ -62,7 +63,19 @@ export function AnalysisPanel({
     : '—';
   const statusText = getStatusText(status, evaluation);
   const isBusy = status === 'loading' || status === 'analyzing';
-  const lines = evaluation?.lines.slice(0, 2) ?? [];
+
+  const formattedLines = useMemo(() => {
+    if (!evaluation) {
+      return [];
+    }
+    const maxPlies = variant === 'compact' ? 4 : 6;
+    const sliceCount = variant === 'compact' ? 1 : 2;
+    return evaluation.lines.slice(0, sliceCount).map((line) => ({
+      line,
+      label: formatEvalLabel({ scoreCp: line.scoreCp, mateIn: line.mateIn }),
+      san: uciPvToSan(evaluation.fen, line.pv, maxPlies),
+    }));
+  }, [evaluation, variant]);
 
   if (variant === 'compact') {
     if (status === 'error') {
@@ -82,10 +95,7 @@ export function AnalysisPanel({
       );
     }
 
-    const bestSan =
-      topLine && evaluation
-        ? uciPvToSan(evaluation.fen, topLine.pv, 4)
-        : '';
+    const bestSan = formattedLines[0]?.san ?? '';
 
     return (
       <div className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-2 py-1.5">
@@ -93,7 +103,6 @@ export function AnalysisPanel({
           scoreCp={topLine?.scoreCp ?? null}
           mateIn={topLine?.mateIn ?? null}
           hasEval={hasEval}
-          orientation="horizontal"
           className="h-3.5"
         />
         <div className="flex items-center gap-2 text-[11px]">
@@ -161,36 +170,26 @@ export function AnalysisPanel({
         scoreCp={topLine?.scoreCp ?? null}
         mateIn={topLine?.mateIn ?? null}
         hasEval={hasEval}
-        orientation="horizontal"
       />
 
       {/* Principal variations (MultiPV 1 & 2) */}
       <div className="space-y-1.5">
-        {lines.length > 0 ? (
-          lines.map((line) => {
-            const label = formatEvalLabel({
-              scoreCp: line.scoreCp,
-              mateIn: line.mateIn,
-            });
-            const sanLine = evaluation
-              ? uciPvToSan(evaluation.fen, line.pv, 6)
-              : '';
-            return (
-              <div
-                key={line.multipv}
-                className="flex items-start gap-2 rounded-[var(--radius-sm)] bg-surface/80 px-2 py-1.5"
+        {formattedLines.length > 0 ? (
+          formattedLines.map(({ line, label, san }) => (
+            <div
+              key={line.multipv}
+              className="flex items-start gap-2 rounded-[var(--radius-sm)] bg-surface/80 px-2 py-1.5"
+            >
+              <span
+                className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${getBadgeClasses(line)}`}
               >
-                <span
-                  className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${getBadgeClasses(line)}`}
-                >
-                  {label}
-                </span>
-                <span className="min-w-0 flex-1 break-words font-mono text-[11px] leading-snug text-ink-secondary">
-                  {sanLine || '—'}
-                </span>
-              </div>
-            );
-          })
+                {label}
+              </span>
+              <span className="min-w-0 flex-1 break-words font-mono text-[11px] leading-snug text-ink-secondary">
+                {san || '—'}
+              </span>
+            </div>
+          ))
         ) : (
           <div className="rounded-[var(--radius-sm)] bg-surface/60 px-2.5 py-2 text-center text-[11px] text-ink-muted">
             {status === 'ready'

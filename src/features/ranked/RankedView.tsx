@@ -9,8 +9,8 @@ import {
   recordMistakeEntry,
   updateGlicko2,
 } from '@/core';
-import { loadBucketShard, loadMistakes } from '@/storage';
-import { usePuzzleSession } from '@/hooks/usePuzzleSession';
+import { getMistakeRecord, loadBucketShard } from '@/storage';
+import { usePuzzleSession, type FirstErrorInfo } from '@/hooks/usePuzzleSession';
 import type { ProfileController } from '@/hooks/useProfile';
 import type {
   CompactPuzzleRow,
@@ -42,6 +42,7 @@ export function RankedView({
   const currentRowRef = useRef<CompactPuzzleRow | null>(null);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ratedHandledRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export function RankedView({
   const loadNextRef = useRef<() => Promise<void>>(async () => {});
 
   const handleFirstError = useCallback(
-    async (puzzle: Puzzle) => {
+    async (puzzle: Puzzle, info: FirstErrorInfo) => {
       cancelAutoAdvance();
       const activeProfile = profileCtrl.profileRef.current;
       if (!activeProfile) {
@@ -90,8 +91,7 @@ export function RankedView({
         }));
 
         try {
-          const allMistakes = await loadMistakes(activeProfile.id);
-          const existing = allMistakes.find((m) => m.puzzleId === puzzle.id);
+          const existing = (await getMistakeRecord(activeProfile.id, puzzle.id)) ?? undefined;
           const entry = recordMistakeEntry(
             existing,
             puzzle,
@@ -109,9 +109,9 @@ export function RankedView({
           profileId: activeProfile.id,
           puzzleId: puzzle.id,
           mode: 'ranked',
-          result: 'failed',
-          movesPlayed: [],
-          timeMs: 0,
+          result: info.reason,
+          movesPlayed: info.movesPlayed,
+          timeMs: info.elapsedMs,
           puzzleRating: puzzle.rating,
           ratingBefore: before,
           ratingAfter: nextGlicko.rating,
@@ -186,8 +186,8 @@ export function RankedView({
   );
 
   const sessionCtrl = usePuzzleSession('ranked', {
-    onFirstError: (puzzle) => {
-      void handleFirstError(puzzle);
+    onFirstError: (puzzle, info) => {
+      void handleFirstError(puzzle, info);
     },
     onSolved: (puzzle, info) => {
       void handleSolved(puzzle, info);
@@ -195,6 +195,7 @@ export function RankedView({
   });
 
   const loadNext = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     cancelAutoAdvance();
     setLoading(true);
     setLoadError(null);
@@ -220,6 +221,9 @@ export function RankedView({
         } catch {
           continue;
         }
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
         const startCursor = activeProfile.bucketCursors[bucketKey] ?? 0;
         const picked = pickNextFromBucket(
           shard.rows,
@@ -243,7 +247,7 @@ export function RankedView({
             true,
           );
 
-          if (mountedRef.current) {
+          if (mountedRef.current && seq === loadSeqRef.current) {
             sessionCtrl.loadPuzzle(puzzle);
             setLoading(false);
           }
@@ -251,17 +255,21 @@ export function RankedView({
         }
       }
 
-      // All buckets exhausted: wrap around from preferred bucket so the user is never stuck.
+      // All buckets exhausted: wrap around from preferred bucket and advance its cursor modulo length.
       const fallbackKey = candidates[0];
       const shard = await loadBucketShard(fallbackKey, manifest.version);
+      if (!mountedRef.current || seq !== loadSeqRef.current) {
+        return;
+      }
       if (shard.rows.length === 0) {
         throw new Error('Nenhum puzzle disponível no momento.');
       }
+      const fallbackCursor = (activeProfile.bucketCursors[fallbackKey] ?? 0) % shard.rows.length;
       const picked = pickNextFromBucket(
         shard.rows,
         activeProfile.seed,
         fallbackKey,
-        0,
+        fallbackCursor,
         new Set(),
       );
       if (!picked) {
@@ -269,12 +277,22 @@ export function RankedView({
       }
       currentRowRef.current = picked.row;
       const puzzle = hydratePuzzle(picked.row, manifest.themes);
-      if (mountedRef.current) {
+      await profileCtrl.updateProfile(
+        (p) => ({
+          ...p,
+          bucketCursors: {
+            ...p.bucketCursors,
+            [fallbackKey]: picked.nextCursor % shard.rows.length,
+          },
+        }),
+        true,
+      );
+      if (mountedRef.current && seq === loadSeqRef.current) {
         sessionCtrl.loadPuzzle(puzzle);
         setLoading(false);
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && seq === loadSeqRef.current) {
         setLoadError('Não foi possível carregar o próximo puzzle. Verifique sua conexão.');
         setLoading(false);
       }
@@ -353,6 +371,7 @@ export function RankedView({
         enabled: profile.preferences.autoAdvance,
         onToggle: () => {
           void profileCtrl.updatePreferences({ autoAdvance: !profile.preferences.autoAdvance });
+          onNotifyActivity(0);
         },
       }}
       recentResults={recentResults}

@@ -10,6 +10,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { BOARD_THEMES } from '@/core';
 import type { BoardTheme, PlayerProfile, SyncStatus } from '@/types';
 import { BrandLogo } from '../BrandLogo';
 import { BottomNav, type AppRoute } from './BottomNav';
@@ -42,15 +43,9 @@ const SIDEBAR_ITEMS: Array<{
   { route: 'review', label: 'Revisar Erros', icon: RotateCcw },
 ];
 
-const BOARD_THEME_SWATCHES: Array<{ id: BoardTheme; label: string; light: string; dark: string }> = [
-  { id: 'clube', label: 'Clube Verde', light: '#ebecd0', dark: '#739552' },
-  { id: 'nogueira', label: 'Nogueira', light: '#ecd8b8', dark: '#a97a54' },
-  { id: 'ardosia', label: 'Ardósia', light: '#dee3e6', dark: '#7e96a3' },
-];
-
 function syncDotColor(status: SyncStatus, isAuthenticated: boolean): { color: string; title: string } {
   if (!isAuthenticated) {
-    return { color: '#7e7a70', title: 'Visitante local' };
+    return { color: '#9a968b', title: 'Visitante local' };
   }
   switch (status) {
     case 'synced':
@@ -147,7 +142,7 @@ export function AppShell({
               </button>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              {BOARD_THEME_SWATCHES.map((swatch) => {
+              {BOARD_THEMES.map((swatch) => {
                 const active = currentTheme === swatch.id;
                 return (
                   <button
@@ -172,7 +167,7 @@ export function AppShell({
           {/* Account / Profile Card */}
           <button
             type="button"
-            onClick={isAuthenticated ? onOpenProfile : onOpenAuth}
+            onClick={onOpenProfile}
             className="flex w-full items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-surface px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-elevated"
           >
             <span
@@ -197,13 +192,21 @@ export function AppShell({
               </span>
             </div>
           </button>
-          {isAuthenticated && (
+          {isAuthenticated ? (
             <button
               type="button"
               onClick={onOpenProfile}
               className="w-full rounded-[var(--radius-sm)] py-1 text-center text-[11px] font-medium text-ink-muted hover:text-ink-secondary"
             >
               Perfil e preferências
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="w-full rounded-[var(--radius-sm)] border border-accent/35 bg-accent/10 py-1.5 text-center text-xs font-bold text-accent transition-colors hover:bg-accent/20"
+            >
+              Entrar / Criar conta
             </button>
           )}
         </div>

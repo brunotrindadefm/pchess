@@ -1,3 +1,4 @@
+export * from './board-themes';
 export * from './hydrate';
 export * from './glicko2';
 export * from './puzzle-machine';

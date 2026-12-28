@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  DEFAULT_ANALYSIS_DEPTH,
-  DEFAULT_ANALYSIS_MOVETIME_MS,
-  DEFAULT_MULTI_PV,
-  parseUciMove,
-  StockfishClient,
-} from '@/engine';
+import { parseUciMove } from '@/engine/uci-parser';
+import type { StockfishClient } from '@/engine/stockfish-client';
 import type { StockfishState } from '@/types';
+
+const DEFAULT_ANALYSIS_DEPTH = 14;
+const DEFAULT_ANALYSIS_MOVETIME_MS = 1500;
+const DEFAULT_MULTI_PV = 2;
 
 export interface UseStockfishAnalysisOptions {
   /** Currently displayed FEN (follows `viewPly` when stepping moves). */
@@ -36,9 +35,9 @@ const INITIAL_STATE: StockfishState = {
 
 /**
  * Manages lazy-loaded post-puzzle Stockfish 19 WASM analysis.
- * Never spawns the Web Worker until the user explicitly activates analysis.
- * Automatically stops and clears results whenever the puzzle changes or leaves
- * the finished state so puzzle answers can never leak.
+ * Never spawns the Web Worker or loads the engine client until the user explicitly activates analysis.
+ * Tracks `activePuzzleId` state so switching between two finished puzzles immediately deactivates
+ * analysis at render time without triggering a stray search.
  */
 export function useStockfishAnalysis({
   fen,
@@ -46,15 +45,16 @@ export function useStockfishAnalysis({
   puzzleId = null,
   client: injectedClient,
 }: UseStockfishAnalysisOptions): UseStockfishAnalysisResult {
-  const [isActive, setIsActive] = useState(false);
+  const [activePuzzleId, setActivePuzzleId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [state, setState] = useState<StockfishState>(INITIAL_STATE);
 
   const clientRef = useRef<StockfishClient | null>(injectedClient ?? null);
   const ownsClientRef = useRef<boolean>(!injectedClient);
-  const lastPuzzleIdRef = useRef<string | null>(puzzleId);
-  const needsNewGameRef = useRef<boolean>(false);
+  const lastAnalyzedPuzzleIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+
+  const isActive = enabled && Boolean(puzzleId) && activePuzzleId === puzzleId;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -69,26 +69,29 @@ export function useStockfishAnalysis({
     };
   }, []);
 
-  const getOrCreateClient = useCallback((): StockfishClient => {
+  const getOrCreateClient = useCallback(async (): Promise<StockfishClient> => {
     if (!clientRef.current) {
-      clientRef.current = new StockfishClient({ multipv: DEFAULT_MULTI_PV });
-      ownsClientRef.current = true;
+      const { StockfishClient: ClientCtor } = await import('@/engine/stockfish-client');
+      if (!clientRef.current) {
+        clientRef.current = new ClientCtor({ multipv: DEFAULT_MULTI_PV });
+        ownsClientRef.current = true;
+      }
     }
     return clientRef.current;
   }, []);
 
   const stop = useCallback(() => {
     clientRef.current?.stop();
-    setIsActive(false);
+    setActivePuzzleId(null);
     setState(INITIAL_STATE);
   }, []);
 
   const start = useCallback(() => {
-    if (!enabled || !fen) {
+    if (!enabled || !fen || !puzzleId) {
       return;
     }
-    setIsActive(true);
-  }, [enabled, fen]);
+    setActivePuzzleId(puzzleId);
+  }, [enabled, fen, puzzleId]);
 
   const toggle = useCallback(() => {
     if (!enabled) {
@@ -102,37 +105,23 @@ export function useStockfishAnalysis({
   }, [enabled, isActive, start, stop]);
 
   const retry = useCallback(() => {
-    if (!enabled || !fen) {
+    if (!enabled || !fen || !puzzleId) {
       return;
     }
-    setIsActive(true);
+    setActivePuzzleId(puzzleId);
     setRetryCount((c) => c + 1);
-  }, [enabled, fen]);
-
-  // Anti-spoiler: whenever analysis is disabled or puzzle changes, stop and hide immediately.
-  useEffect(() => {
-    const puzzleChanged = lastPuzzleIdRef.current !== puzzleId;
-    if (!enabled || puzzleChanged) {
-      if (puzzleChanged) {
-        needsNewGameRef.current = true;
-      }
-      lastPuzzleIdRef.current = puzzleId;
-      clientRef.current?.stop();
-      setIsActive(false);
-      setState(INITIAL_STATE);
-    }
-  }, [enabled, puzzleId]);
+  }, [enabled, fen, puzzleId]);
 
   // Trigger / re-trigger analysis whenever active and displayed FEN changes.
   useEffect(() => {
-    if (!isActive || !enabled || !fen) {
+    if (!isActive || !fen || !puzzleId) {
+      clientRef.current?.stop();
       return;
     }
 
-    const client = getOrCreateClient();
     let cancelled = false;
-    const newGame = needsNewGameRef.current;
-    needsNewGameRef.current = false;
+    const newGame = lastAnalyzedPuzzleIdRef.current !== puzzleId;
+    lastAnalyzedPuzzleIdRef.current = puzzleId;
 
     setState((prev) => ({
       status: prev.status === 'idle' || prev.status === 'error' ? 'loading' : 'analyzing',
@@ -140,56 +129,64 @@ export function useStockfishAnalysis({
       error: null,
     }));
 
-    void client
-      .analyze(
-        fen,
-        {
-          depth: DEFAULT_ANALYSIS_DEPTH,
-          movetime: DEFAULT_ANALYSIS_MOVETIME_MS,
-          multipv: DEFAULT_MULTI_PV,
-          newGame,
-        },
-        (evaluation) => {
-          if (cancelled || !mountedRef.current) {
-            return;
-          }
-          setState({
-            status: evaluation.isComplete ? 'ready' : 'analyzing',
-            evaluation,
-            error: null,
-          });
-        },
-        (message) => {
-          if (cancelled || !mountedRef.current) {
-            return;
-          }
-          setState({
-            status: 'error',
-            evaluation: null,
-            error: message,
-          });
-        },
-      )
-      .catch(() => {
+    void (async () => {
+      try {
+        const client = await getOrCreateClient();
+        if (cancelled || !mountedRef.current) {
+          return;
+        }
+        await client.analyze(
+          fen,
+          {
+            depth: DEFAULT_ANALYSIS_DEPTH,
+            movetime: DEFAULT_ANALYSIS_MOVETIME_MS,
+            multipv: DEFAULT_MULTI_PV,
+            newGame,
+          },
+          (evaluation) => {
+            if (cancelled || !mountedRef.current) {
+              return;
+            }
+            setState({
+              status: evaluation.isComplete ? 'ready' : 'analyzing',
+              evaluation,
+              error: null,
+            });
+          },
+          (message) => {
+            if (cancelled || !mountedRef.current) {
+              return;
+            }
+            setState({
+              status: 'error',
+              evaluation: null,
+              error: message,
+            });
+          },
+        );
+      } catch {
         // Error already reported through callback.
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [enabled, fen, getOrCreateClient, isActive, retryCount]);
+  }, [fen, getOrCreateClient, isActive, puzzleId, retryCount]);
+
+  const displayedState = isActive ? state : INITIAL_STATE;
 
   const engineArrow = useMemo<{ from: string; to: string } | null>(() => {
-    if (!isActive || !enabled || !state.evaluation || state.evaluation.fen !== fen) {
+    if (!isActive || !displayedState.evaluation || displayedState.evaluation.fen !== fen) {
       return null;
     }
-    const candidate = state.evaluation.lines[0]?.pv[0] ?? state.evaluation.bestMove;
+    const candidate = displayedState.evaluation.lines[0]?.pv[0] ?? displayedState.evaluation.bestMove;
     const parsed = parseUciMove(candidate);
     return parsed ? { from: parsed.from, to: parsed.to } : null;
-  }, [enabled, fen, isActive, state.evaluation]);
+  }, [displayedState.evaluation, fen, isActive]);
 
   return {
-    ...state,
+    ...displayedState,
     isActive,
     start,
     stop,

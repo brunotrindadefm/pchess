@@ -39,6 +39,8 @@ export interface PuzzleSessionState {
   startedAt: number;
   /** FEN snapshots at each ply for navigating in 'analyzing' mode */
   historyFens: string[];
+  /** Played UCI moves matching historyFens[1..N] (preserves alternative checkmates) */
+  historyMoves?: string[];
   /** Currently viewed ply index in 'analyzing' mode */
   viewPly: number;
 }

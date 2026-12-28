@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js';
-import type { Puzzle, PuzzleMode, PuzzleSessionState } from '@/types';
+import type { Puzzle, PuzzleSessionState } from '@/types';
 
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';
 
@@ -82,6 +82,7 @@ export function createInitialSession(
     hadError: false,
     startedAt: now,
     historyFens: [puzzle.fen],
+    historyMoves: [],
     viewPly: 0,
   };
 }
@@ -116,6 +117,7 @@ export function applyOpponentSetup(state: PuzzleSessionState): PuzzleSessionStat
     lastMove: { from: parsed.from, to: parsed.to },
     wrongMove: null,
     historyFens,
+    historyMoves: [setupUci],
     viewPly: 1,
   };
 }
@@ -159,7 +161,6 @@ export function applyPlayerMove(
   from: string,
   to: string,
   promotion?: PromotionPiece,
-  _mode?: PuzzleMode,
 ): PlayerMoveResult {
   if (!state.puzzle || state.phase !== 'player_turn') {
     return { state, outcome: 'ignored' };
@@ -178,6 +179,7 @@ export function applyPlayerMove(
     const nextFen = moved.chess.fen();
     const nextMoveIndex = state.moveIndex + 1;
     const historyFens = [...state.historyFens.slice(0, state.moveIndex + 1), nextFen];
+    const historyMoves = [...(state.historyMoves ?? []).slice(0, state.moveIndex), moved.uci];
     const isComplete = isCheckmate || nextMoveIndex >= state.puzzle.moves.length;
 
     return {
@@ -190,6 +192,7 @@ export function applyPlayerMove(
         lastMove: { from, to },
         wrongMove: null,
         historyFens,
+        historyMoves,
         viewPly: historyFens.length - 1,
       },
     };
@@ -230,6 +233,7 @@ export function applyOpponentReply(state: PuzzleSessionState): PuzzleSessionStat
   const nextFen = moved.chess.fen();
   const nextMoveIndex = state.moveIndex + 1;
   const historyFens = [...state.historyFens.slice(0, state.moveIndex + 1), nextFen];
+  const historyMoves = [...(state.historyMoves ?? []).slice(0, state.moveIndex), replyUci];
 
   return {
     ...state,
@@ -239,6 +243,7 @@ export function applyOpponentReply(state: PuzzleSessionState): PuzzleSessionStat
     lastMove: { from: parsed.from, to: parsed.to },
     wrongMove: null,
     historyFens,
+    historyMoves,
     viewPly: historyFens.length - 1,
   };
 }
@@ -311,6 +316,7 @@ export function revealSolutionStep(state: PuzzleSessionState): PuzzleSessionStat
   const nextFen = moved.chess.fen();
   const nextMoveIndex = state.moveIndex + 1;
   const historyFens = [...state.historyFens.slice(0, state.moveIndex + 1), nextFen];
+  const historyMoves = [...(state.historyMoves ?? []).slice(0, state.moveIndex), nextUci];
   const isFinished = nextMoveIndex >= state.puzzle.moves.length || moved.chess.isCheckmate();
 
   return {
@@ -322,6 +328,7 @@ export function revealSolutionStep(state: PuzzleSessionState): PuzzleSessionStat
     wrongMove: null,
     hadError: true,
     historyFens,
+    historyMoves,
     viewPly: historyFens.length - 1,
   };
 }
@@ -338,7 +345,10 @@ export function enterReviewPosition(
   }
   const clampedPly = Math.max(0, Math.min(state.historyFens.length - 1, viewPly));
   const fen = state.historyFens[clampedPly];
-  const moveUci = clampedPly > 0 ? state.puzzle.moves[clampedPly - 1] : undefined;
+  const moveUci =
+    clampedPly > 0
+      ? (state.historyMoves?.[clampedPly - 1] ?? state.puzzle.moves[clampedPly - 1])
+      : undefined;
   const parsed = moveUci ? parseUci(moveUci) : null;
 
   return {

@@ -98,17 +98,27 @@ async function delay(ms: number): Promise<void> {
   await new Promise((res) => setTimeout(res, ms));
 }
 
-function createPgClient(connectionString: string): DbClient {
-  const pool = new pg.Pool({
+export function isReadOnlyQuery(sql: string): boolean {
+  return /^\s*SELECT\b/i.test(sql);
+}
+
+export function buildPgPoolConfig(connectionString: string): pg.PoolConfig {
+  const disableSsl =
+    isLocalConnection(connectionString) || /[?&]sslmode=disable(?:&|$)/i.test(connectionString);
+
+  return {
     connectionString,
     max: 3,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 10000,
-    ssl:
-      isLocalConnection(connectionString) || /[?&]sslmode=disable(?:&|$)/i.test(connectionString)
-        ? undefined
-        : { rejectUnauthorized: false },
-  });
+    statement_timeout: 8000,
+    query_timeout: 8000,
+    ssl: disableSsl ? undefined : { rejectUnauthorized: true },
+  };
+}
+
+function createPgClient(connectionString: string): DbClient {
+  const pool = new pg.Pool(buildPgPoolConfig(connectionString));
 
   try {
     attachDatabasePool(pool);
@@ -130,7 +140,7 @@ function createPgClient(connectionString: string): DbClient {
         const result = await pool.query(sql, params);
         return { rows: result.rows as T[] };
       } catch (err) {
-        if (!isTransientConnectionError(err)) throw err;
+        if (!isReadOnlyQuery(sql) || !isTransientConnectionError(err)) throw err;
         await delay(250);
         const result = await pool.query(sql, params);
         return { rows: result.rows as T[] };

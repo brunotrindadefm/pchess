@@ -19,7 +19,7 @@ import {
   validatePassword,
   verifyPassword,
 } from './_lib/auth.js';
-import { DatabaseConfigError, getDb } from './_lib/db.js';
+import { DatabaseConfigError, type DbClient, getDb } from './_lib/db.js';
 import {
   batchUpsertMistakes,
   batchUpsertSeen,
@@ -35,6 +35,7 @@ import {
   saveProfile,
   type SeenDbRow,
   seenRowToDelta,
+  validateCombinedBatchSize,
   validateMistakesBatch,
   validateProfileInput,
   validateSeenBatch,
@@ -42,12 +43,25 @@ import {
 import {
   checkAuthRateLimit,
   clearAuthFailures,
+  pruneStaleAuthAttempts,
   recordAuthFailure,
 } from './_lib/rate-limit.js';
 
-// Valid dummy scrypt hash (random password) used to equalize timing when nickname does not exist.
+// Valid dummy scrypt hash (matching current cost format) used to equalize timing when nickname does not exist.
 const DUMMY_PASSWORD_HASH =
-  'scrypt$00112233445566778899aabbccddeeff$' + '00'.repeat(64);
+  'scrypt$32768$8$1$00112233445566778899aabbccddeeff$' + '00'.repeat(64);
+
+const AUTH_PRUNE_PROBABILITY = 0.05;
+
+async function maybePruneAuthTables(db: DbClient, now: number): Promise<void> {
+  if (Math.random() >= AUTH_PRUNE_PROBABILITY) return;
+  await Promise.all([
+    pruneExpiredSessions(db, now),
+    pruneStaleAuthAttempts(db, now),
+  ]).catch(() => {
+    // Non-fatal probabilistic cleanup.
+  });
+}
 
 function jsonResponse(
   body: unknown,
@@ -194,7 +208,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
 
       const db = await getDb();
       const now = Date.now();
-      await pruneExpiredSessions(db, now);
+      await maybePruneAuthTables(db, now);
 
       const ip = extractClientIp(req);
       const rateStatus = await checkAuthRateLimit(db, ip, nickCheck.nicknameNorm, now);
@@ -239,6 +253,10 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         const profileCheck = validateProfileInput(guestObj.profile, now);
         if (!profileCheck.ok) {
           return jsonResponse({ error: profileCheck.error }, 400);
+        }
+        const combinedBatchCheck = validateCombinedBatchSize(guestObj.seen, guestObj.mistakes);
+        if (!combinedBatchCheck.ok) {
+          return jsonResponse({ error: combinedBatchCheck.error }, 400);
         }
         const seenCheck = validateSeenBatch(guestObj.seen, now);
         if (!seenCheck.ok) {
@@ -286,8 +304,8 @@ export async function handleApiRequest(req: Request): Promise<Response> {
             [userId, nickCheck.nickname, nickCheck.nicknameNorm, passwordHash, now],
           );
           await saveProfile(tx, profile);
-          await batchUpsertSeen(tx, userId, guestSeen);
-          await batchUpsertMistakes(tx, userId, guestMistakes);
+          await batchUpsertSeen(tx, userId, guestSeen, now);
+          await batchUpsertMistakes(tx, userId, guestMistakes, now);
           return createSession(tx, userId, rememberMe, now);
         });
         token = txResult.token;
@@ -299,7 +317,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         throw err;
       }
 
-      await clearAuthFailures(db, ip, nickCheck.nicknameNorm);
+      await clearAuthFailures(db, nickCheck.nicknameNorm);
 
       const responseBody: AuthResponse = {
         user: {
@@ -332,7 +350,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
 
       const db = await getDb();
       const now = Date.now();
-      await pruneExpiredSessions(db, now);
+      await maybePruneAuthTables(db, now);
 
       const ip = extractClientIp(req);
       const nickCheck = validateNickname(body.nickname);
@@ -383,7 +401,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         return jsonResponse({ error: 'Apelido ou senha/PIN inválidos.' }, 401);
       }
 
-      await clearAuthFailures(db, ip, nickCheck.nicknameNorm);
+      await clearAuthFailures(db, nickCheck.nicknameNorm);
 
       const user = {
         id: userRow.id,
@@ -432,7 +450,7 @@ export async function handleApiRequest(req: Request): Promise<Response> {
 
       const db = await getDb();
       await deleteSession(db, req);
-      await pruneExpiredSessions(db, Date.now());
+      await maybePruneAuthTables(db, Date.now());
 
       return jsonResponse({ ok: true }, 200, {
         'Set-Cookie': buildClearSessionCookie(req),
@@ -447,7 +465,6 @@ export async function handleApiRequest(req: Request): Promise<Response> {
 
       const db = await getDb();
       const now = Date.now();
-      await pruneExpiredSessions(db, now);
 
       const session = await getAuthenticatedSession(db, req, now);
       if (!session) {
@@ -502,22 +519,40 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         db.query<ProfileDbRow>('SELECT * FROM profiles WHERE user_id = $1 LIMIT 1', [
           session.user.id,
         ]),
-        db.query<SeenDbRow>(
-          `SELECT puzzle_id, status, updated_at
-           FROM seen_puzzles
-           WHERE user_id = $1 AND updated_at > $2
-           ORDER BY updated_at ASC`,
-          [session.user.id, since],
-        ),
-        db.query<MistakeDbRow>(
-          `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
-                  fail_count, success_streak, box, mastered,
-                  next_review_at, last_failed_at, updated_at
-           FROM mistake_queue
-           WHERE user_id = $1 AND updated_at > $2
-           ORDER BY updated_at ASC`,
-          [session.user.id, since],
-        ),
+        since > 0
+          ? db.query<SeenDbRow>(
+              `SELECT puzzle_id, status, updated_at
+               FROM seen_puzzles
+               WHERE user_id = $1 AND server_updated_at > $2
+               ORDER BY server_updated_at ASC, updated_at ASC`,
+              [session.user.id, since],
+            )
+          : db.query<SeenDbRow>(
+              `SELECT puzzle_id, status, updated_at
+               FROM seen_puzzles
+               WHERE user_id = $1
+               ORDER BY updated_at ASC`,
+              [session.user.id],
+            ),
+        since > 0
+          ? db.query<MistakeDbRow>(
+              `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
+                      fail_count, success_streak, box, mastered,
+                      next_review_at, last_failed_at, updated_at
+               FROM mistake_queue
+               WHERE user_id = $1 AND server_updated_at > $2
+               ORDER BY server_updated_at ASC, updated_at ASC`,
+              [session.user.id, since],
+            )
+          : db.query<MistakeDbRow>(
+              `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
+                      fail_count, success_streak, box, mastered,
+                      next_review_at, last_failed_at, updated_at
+               FROM mistake_queue
+               WHERE user_id = $1
+               ORDER BY updated_at ASC`,
+              [session.user.id],
+            ),
       ]);
 
       if (!profileRows[0]) {
@@ -553,9 +588,22 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       }
 
       const body = asRecord(bodyResult.data);
+      const rawSince = body.since;
+      let since = 0;
+      if (rawSince !== undefined && rawSince !== null) {
+        if (typeof rawSince !== 'number' || !Number.isFinite(rawSince) || rawSince < 0) {
+          return jsonResponse({ error: 'Parâmetro since inválido.' }, 400);
+        }
+        since = Math.floor(rawSince);
+      }
+
       const profileCheck = validateProfileInput(body.profile, now);
       if (!profileCheck.ok) {
         return jsonResponse({ error: profileCheck.error }, 400);
+      }
+      const combinedBatchCheck = validateCombinedBatchSize(body.seen, body.mistakes);
+      if (!combinedBatchCheck.ok) {
+        return jsonResponse({ error: combinedBatchCheck.error }, 400);
       }
       const seenCheck = validateSeenBatch(body.seen, now);
       if (!seenCheck.ok) {
@@ -587,26 +635,44 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         mergedProfile.lastSyncedAt = now;
 
         await saveProfile(tx, mergedProfile);
-        await batchUpsertSeen(tx, session.user.id, seenCheck.seen);
-        await batchUpsertMistakes(tx, session.user.id, mistakesCheck.mistakes);
+        await batchUpsertSeen(tx, session.user.id, seenCheck.seen, now);
+        await batchUpsertMistakes(tx, session.user.id, mistakesCheck.mistakes, now);
 
         const [{ rows: seenRows }, { rows: mistakeRows }] = await Promise.all([
-          tx.query<SeenDbRow>(
-            `SELECT puzzle_id, status, updated_at
-             FROM seen_puzzles
-             WHERE user_id = $1
-             ORDER BY updated_at ASC`,
-            [session.user.id],
-          ),
-          tx.query<MistakeDbRow>(
-            `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
-                    fail_count, success_streak, box, mastered,
-                    next_review_at, last_failed_at, updated_at
-             FROM mistake_queue
-             WHERE user_id = $1
-             ORDER BY updated_at ASC`,
-            [session.user.id],
-          ),
+          since > 0
+            ? tx.query<SeenDbRow>(
+                `SELECT puzzle_id, status, updated_at
+                 FROM seen_puzzles
+                 WHERE user_id = $1 AND server_updated_at > $2
+                 ORDER BY server_updated_at ASC, updated_at ASC`,
+                [session.user.id, since],
+              )
+            : tx.query<SeenDbRow>(
+                `SELECT puzzle_id, status, updated_at
+                 FROM seen_puzzles
+                 WHERE user_id = $1
+                 ORDER BY updated_at ASC`,
+                [session.user.id],
+              ),
+          since > 0
+            ? tx.query<MistakeDbRow>(
+                `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
+                        fail_count, success_streak, box, mastered,
+                        next_review_at, last_failed_at, updated_at
+                 FROM mistake_queue
+                 WHERE user_id = $1 AND server_updated_at > $2
+                 ORDER BY server_updated_at ASC, updated_at ASC`,
+                [session.user.id, since],
+              )
+            : tx.query<MistakeDbRow>(
+                `SELECT puzzle_id, bucket_key, puzzle_rating, themes,
+                        fail_count, success_streak, box, mastered,
+                        next_review_at, last_failed_at, updated_at
+                 FROM mistake_queue
+                 WHERE user_id = $1
+                 ORDER BY updated_at ASC`,
+                [session.user.id],
+              ),
         ]);
 
         return {
@@ -623,7 +689,8 @@ export async function handleApiRequest(req: Request): Promise<Response> {
     return jsonResponse({ error: 'Rota não encontrada.' }, 404);
   } catch (err) {
     if (err instanceof DatabaseConfigError) {
-      return jsonResponse({ error: err.message }, 500);
+      console.error('[pchess-api] database configuration error:', err.message);
+      return jsonResponse({ error: 'Serviço temporariamente indisponível.' }, 500);
     }
     console.error('[pchess-api] unhandled error:', err);
     return jsonResponse({ error: 'Erro interno do servidor.' }, 500);

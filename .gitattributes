@@ -3,3 +3,9 @@
 *.png binary
 *.wasm binary
 *.zst binary
+
+# GitHub Linguist: exclude generated dataset shards, test fixtures, and static HTML prototypes
+public/data/** linguist-generated=true linguist-vendored
+tests/fixtures/** linguist-vendored
+docs/mocks/** linguist-documentation
+brand/*.html linguist-documentation

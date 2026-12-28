@@ -69,6 +69,7 @@ export interface PuzzleBoardProps {
   wrongMove: { from: string; to: string } | null;
   hintSquare: string | null;
   hintArrow: { from: string; to: string } | null;
+  engineArrow?: { from: string; to: string } | null;
   onMoveAttempt: (from: string, to: string) => boolean;
   sizeClassName?: string;
 }
@@ -83,6 +84,7 @@ export function PuzzleBoard({
   wrongMove,
   hintSquare,
   hintArrow,
+  engineArrow = null,
   onMoveAttempt,
   sizeClassName = '',
 }: PuzzleBoardProps) {
@@ -148,17 +150,23 @@ export function PuzzleBoard({
   }, [fen, hintSquare, lastMove, legalTargets, palette, selectedSquare, wrongMove]);
 
   const arrows = useMemo(() => {
-    if (!hintArrow) {
-      return [];
-    }
-    return [
-      {
+    const list: Array<{ startSquare: string; endSquare: string; color: string }> = [];
+    if (hintArrow) {
+      list.push({
         startSquare: hintArrow.from,
         endSquare: hintArrow.to,
         color: '#e5a00d',
-      },
-    ];
-  }, [hintArrow]);
+      });
+    }
+    if (engineArrow) {
+      list.push({
+        startSquare: engineArrow.from,
+        endSquare: engineArrow.to,
+        color: 'rgba(129, 182, 76, 0.85)',
+      });
+    }
+    return list;
+  }, [engineArrow, hintArrow]);
 
   const handlePieceDrop = useCallback(
     ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {

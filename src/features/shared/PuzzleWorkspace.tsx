@@ -4,16 +4,20 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Cpu,
   ExternalLink,
   Eye,
   Lightbulb,
   Loader2,
   RotateCcw,
+  Square,
   X,
 } from 'lucide-react';
 import { getThemeLabelPt, type PromotionPiece } from '@/core';
+import { AnalysisPanel } from '@/components/analysis/AnalysisPanel';
 import { PuzzleBoard } from '@/components/board/PuzzleBoard';
 import { PromotionModal } from '@/components/board/PromotionModal';
+import { useStockfishAnalysis } from '@/hooks/useStockfishAnalysis';
 import type { BoardTheme, PuzzleSessionState } from '@/types';
 import type { PendingPromotion } from '@/hooks/usePuzzleSession';
 
@@ -137,6 +141,18 @@ export function PuzzleWorkspace({
   const canStepForward =
     session.historyFens.length > 1 && session.viewPly < session.historyFens.length - 1;
   const displayFen = session.fen || '8/8/8/8/8/8/8/8 w - - 0 1';
+  const canAnalyze = isFinished && Boolean(puzzle) && !hideHintAndSolution;
+  const stockfish = useStockfishAnalysis({
+    fen: displayFen,
+    enabled: canAnalyze,
+    puzzleId: puzzle?.id ?? null,
+  });
+  const mobileBoardWidth = stockfish.isActive
+    ? 'w-[min(calc(100vw-12px),calc(100dvh-292px))]'
+    : 'w-[min(calc(100vw-12px),calc(100dvh-232px))]';
+  const mobileBoardMaxWidth = stockfish.isActive
+    ? 'max-w-[min(calc(100vw-12px),calc(100dvh-292px))]'
+    : 'max-w-[min(calc(100vw-12px),calc(100dvh-232px))]';
 
   const statusToneClass =
     status.tone === 'accent'
@@ -153,7 +169,7 @@ export function PuzzleWorkspace({
       {mobileSubHeader && <div className="w-full shrink-0 lg:hidden">{mobileSubHeader}</div>}
 
       {/* Mobile Status Strip (32px) */}
-      <div className="flex h-8 w-full max-w-[min(calc(100vw-12px),calc(100dvh-232px))] shrink-0 items-center justify-between gap-2 px-1 lg:hidden">
+      <div className={`flex h-8 w-full ${mobileBoardMaxWidth} shrink-0 items-center justify-between gap-2 px-1 lg:hidden`}>
         <div className="flex min-w-0 items-center gap-2">
           {puzzle && (
             <span
@@ -189,7 +205,7 @@ export function PuzzleWorkspace({
       {/* Board Stage */}
       <div className="relative flex shrink-0 flex-col items-center justify-center">
         {loadError ? (
-          <div className="flex aspect-square w-[min(calc(100vw-12px),calc(100dvh-232px))] flex-col items-center justify-center rounded-[var(--radius-md)] border border-danger/35 bg-surface p-5 text-center lg:w-[min(76dvh,620px)]">
+          <div className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center rounded-[var(--radius-md)] border border-danger/35 bg-surface p-5 text-center lg:w-[min(76dvh,620px)]`}>
             <p className="mb-3 text-sm font-semibold text-ink">{loadError}</p>
             {onRetryLoad && (
               <button
@@ -202,7 +218,7 @@ export function PuzzleWorkspace({
             )}
           </div>
         ) : loading && !puzzle ? (
-          <div className="flex aspect-square w-[min(calc(100vw-12px),calc(100dvh-232px))] flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-surface lg:w-[min(76dvh,620px)]">
+          <div className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-surface lg:w-[min(76dvh,620px)]`}>
             <Loader2 className="h-7 w-7 animate-spin text-accent" />
             <span className="text-xs font-medium text-ink-secondary">Carregando puzzle...</span>
           </div>
@@ -217,48 +233,87 @@ export function PuzzleWorkspace({
             wrongMove={session.wrongMove}
             hintSquare={hintSquare}
             hintArrow={hintArrow}
+            engineArrow={stockfish.engineArrow}
             onMoveAttempt={onMoveAttempt}
-            sizeClassName="w-[min(calc(100vw-12px),calc(100dvh-232px))] lg:w-[min(76dvh,620px)]"
+            sizeClassName={`${mobileBoardWidth} lg:w-[min(76dvh,620px)]`}
           />
         )}
       </div>
 
       {/* Mobile Action Bar below board */}
-      <div className="w-full max-w-[min(calc(100vw-12px),calc(100dvh-232px))] shrink-0 space-y-1.5 pt-1 lg:hidden">
+      <div className={`w-full ${mobileBoardMaxWidth} shrink-0 space-y-1.5 pt-1 lg:hidden`}>
         {isFinished && puzzle && (
-          <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onStepBack}
-                disabled={!canStepBack}
-                aria-label="Lance anterior"
-                className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="min-w-[46px] text-center font-mono text-ink-muted tabular-nums">
-                {session.viewPly}/{Math.max(0, session.historyFens.length - 1)}
-              </span>
-              <button
-                type="button"
-                onClick={onStepForward}
-                disabled={!canStepForward}
-                aria-label="Próximo lance"
-                className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+          <div className="space-y-1.5">
+            {stockfish.isActive && canAnalyze && (
+              <AnalysisPanel
+                status={stockfish.status}
+                evaluation={stockfish.evaluation}
+                error={stockfish.error}
+                onRetry={stockfish.retry}
+                variant="compact"
+              />
+            )}
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onStepBack}
+                  disabled={!canStepBack}
+                  aria-label="Lance anterior"
+                  className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="min-w-[40px] text-center font-mono text-ink-muted tabular-nums">
+                  {session.viewPly}/{Math.max(0, session.historyFens.length - 1)}
+                </span>
+                <button
+                  type="button"
+                  onClick={onStepForward}
+                  disabled={!canStepForward}
+                  aria-label="Próximo lance"
+                  className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                {canAnalyze && (
+                  <button
+                    type="button"
+                    onClick={stockfish.toggle}
+                    aria-pressed={stockfish.isActive}
+                    className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-sm)] border px-2 font-semibold transition-colors ${
+                      stockfish.isActive
+                        ? 'border-accent/45 bg-accent/15 text-accent'
+                        : 'border-[var(--border-subtle)] bg-surface text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    {stockfish.isActive ? (
+                      <>
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>Parar</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cpu className="h-3.5 w-3.5" />
+                        <span>Stockfish</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <a
+                  href={puzzle.gameUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Ver partida no Lichess"
+                  className="inline-flex h-8 items-center gap-1 font-medium text-ink-secondary hover:text-accent"
+                >
+                  <span>{canAnalyze ? 'Lichess' : 'Ver partida no Lichess'}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
             </div>
-            <a
-              href={puzzle.gameUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-ink-secondary hover:text-accent"
-            >
-              <span>Ver partida no Lichess</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
           </div>
         )}
 
@@ -430,6 +485,44 @@ export function PuzzleWorkspace({
                 <span>Próximo</span>
                 <ChevronRight className="h-4 w-4" />
               </button>
+            </div>
+          )}
+
+          {/* Post-Puzzle Stockfish 19 Analysis */}
+          {canAnalyze && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={stockfish.toggle}
+                aria-pressed={stockfish.isActive}
+                className={`flex min-h-[40px] w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] border px-3 text-xs font-bold transition-colors ${
+                  stockfish.isActive
+                    ? 'border-accent/45 bg-accent/15 text-accent hover:bg-accent/20'
+                    : 'border-[var(--border-subtle)] bg-deep text-ink hover:bg-elevated'
+                }`}
+              >
+                {stockfish.isActive ? (
+                  <>
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    <span>Parar análise</span>
+                  </>
+                ) : (
+                  <>
+                    <Cpu className="h-4 w-4 text-accent" />
+                    <span>Analisar com Stockfish</span>
+                  </>
+                )}
+              </button>
+
+              {stockfish.isActive && (
+                <AnalysisPanel
+                  status={stockfish.status}
+                  evaluation={stockfish.evaluation}
+                  error={stockfish.error}
+                  onRetry={stockfish.retry}
+                  variant="desktop"
+                />
+              )}
             </div>
           )}
 

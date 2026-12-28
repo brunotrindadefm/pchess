@@ -90,7 +90,11 @@ export function updateGlicko2(
   let iterations = 0;
 
   while (Math.abs(capB - capA) > EPSILON && iterations < MAX_VOLATILITY_ITERATIONS) {
-    const capC = capA + ((capA - capB) * fA) / (fB - fA);
+    const denom = fB - fA;
+    if (denom === 0) {
+      break;
+    }
+    const capC = capA + ((capA - capB) * fA) / denom;
     const fC = f(capC);
 
     if (fC * fB <= 0) {

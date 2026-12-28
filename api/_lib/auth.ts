@@ -204,7 +204,8 @@ export function extractClientIp(req: Request): string {
 
 export function validateJsonContentType(req: Request): string | null {
   const ct = req.headers.get('content-type') ?? '';
-  if (!ct.toLowerCase().includes('application/json')) {
+  const mediaType = ct.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (mediaType !== 'application/json') {
     return 'Content-Type deve ser application/json.';
   }
   return null;

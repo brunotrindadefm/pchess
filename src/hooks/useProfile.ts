@@ -80,11 +80,14 @@ export function useProfile(datasetVersion: string = ''): ProfileController {
     }
   }, []);
 
+  const datasetVersionRef = useRef(datasetVersion);
+  datasetVersionRef.current = datasetVersion;
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const active = await getOrCreateActiveProfile(datasetVersion);
+        const active = await getOrCreateActiveProfile(datasetVersionRef.current);
         if (cancelled) {
           return;
         }
@@ -108,7 +111,21 @@ export function useProfile(datasetVersion: string = ''): ProfileController {
     return () => {
       cancelled = true;
     };
-  }, [applyThemeAndSound, datasetVersion, refreshDueMistakesCount]);
+  }, [applyThemeAndSound, refreshDueMistakesCount]);
+
+  // Backfill datasetVersion once the manifest finishes loading without re-reading IndexedDB stores.
+  useEffect(() => {
+    if (!isReady || !datasetVersion) {
+      return;
+    }
+    const current = profileRef.current;
+    if (current && !current.datasetVersion) {
+      const updated = { ...current, datasetVersion };
+      profileRef.current = updated;
+      setProfile(updated);
+      void saveProfile(updated, false);
+    }
+  }, [datasetVersion, isReady]);
 
   useEffect(() => {
     if (profile) {
@@ -133,7 +150,10 @@ export function useProfile(datasetVersion: string = ''): ProfileController {
           refreshDueMistakesCount(finalProfile.id),
         ]);
       } else {
-        void refreshDueMistakesCount(finalProfile.id);
+        void Promise.all([
+          reloadSeenSet(finalProfile.id),
+          refreshDueMistakesCount(finalProfile.id),
+        ]);
       }
       return finalProfile;
     },

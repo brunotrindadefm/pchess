@@ -47,7 +47,7 @@ function compositeKey(profileId: string, puzzleId: string): string {
   return `${profileId}::${puzzleId}`;
 }
 
-function getLocalStorageSafe(): Storage | null {
+export function getLocalStorageSafe(): Storage | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       return window.localStorage;

@@ -180,9 +180,10 @@ function createPgClient(connectionString: string): DbClient {
 async function importPGlite(): Promise<{
   PGlite: { create: (dataDir?: string) => Promise<PGliteInstanceLike> };
 }> {
-  // Non-static specifier keeps Vercel NFT from bundling dev-only @electric-sql/pglite.
+  // Non-static specifier keeps Vercel NFT from bundling dev-only @electric-sql/pglite,
+  // and @vite-ignore suppresses Vite's dev warning for dynamic imports.
   const moduleName = '@electric-sql/pglite';
-  return (await import(moduleName)) as {
+  return (await import(/* @vite-ignore */ moduleName)) as {
     PGlite: { create: (dataDir?: string) => Promise<PGliteInstanceLike> };
   };
 }
@@ -279,9 +280,7 @@ export async function getDb(): Promise<DbClient> {
     await ensureSchema(client);
     return client;
   } catch (err) {
-    if (err instanceof DatabaseConfigError) {
-      globalScope.__pchessDbClientPromise = undefined;
-    }
+    globalScope.__pchessDbClientPromise = undefined;
     throw err;
   }
 }

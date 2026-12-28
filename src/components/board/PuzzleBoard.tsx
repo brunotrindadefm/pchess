@@ -34,28 +34,14 @@ function isLightSquare(sq: string): boolean {
   return (file + rank) % 2 === 1;
 }
 
-function getOwnPieceAt(fen: string, square: string, color: 'w' | 'b'): boolean {
+function parseChessSafe(fen: string): Chess | null {
   if (!fen || fen === 'start') {
-    return false;
+    return null;
   }
   try {
-    const chess = new Chess(fen);
-    const piece = chess.get(square as Square);
-    return Boolean(piece && piece.color === color);
+    return new Chess(fen);
   } catch {
-    return false;
-  }
-}
-
-function hasAnyPieceAt(fen: string, square: string): boolean {
-  if (!fen || fen === 'start') {
-    return false;
-  }
-  try {
-    const chess = new Chess(fen);
-    return Boolean(chess.get(square as Square));
-  } catch {
-    return false;
+    return null;
   }
 }
 
@@ -93,6 +79,7 @@ export function PuzzleBoard({
 
   const playerColor: 'w' | 'b' = orientation === 'white' ? 'w' : 'b';
   const palette = BOARD_PALETTES[boardTheme] ?? BOARD_PALETTES.clube;
+  const parsedPosition = useMemo(() => parseChessSafe(fen), [fen]);
 
   // Reset selection whenever position or interactivity changes.
   useEffect(() => {
@@ -119,7 +106,7 @@ export function PuzzleBoard({
     }
 
     for (const target of legalTargets) {
-      const occupied = hasAnyPieceAt(fen, target);
+      const occupied = Boolean(parsedPosition?.get(target as Square));
       styles[target] = {
         ...styles[target],
         backgroundImage: occupied
@@ -147,7 +134,7 @@ export function PuzzleBoard({
     }
 
     return styles;
-  }, [fen, hintSquare, lastMove, legalTargets, palette, selectedSquare, wrongMove]);
+  }, [hintSquare, lastMove, legalTargets, palette, parsedPosition, selectedSquare, wrongMove]);
 
   const arrows = useMemo(() => {
     const list: Array<{ startSquare: string; endSquare: string; color: string }> = [];
@@ -200,7 +187,8 @@ export function PuzzleBoard({
         return;
       }
 
-      if (getOwnPieceAt(fen, square, playerColor)) {
+      const clickedPiece = parsedPosition?.get(square as Square);
+      if (clickedPiece && clickedPiece.color === playerColor) {
         setSelectedSquare(square);
         setLegalTargets(getLegalTargets(fen, square));
         return;
@@ -209,7 +197,7 @@ export function PuzzleBoard({
       setSelectedSquare(null);
       setLegalTargets([]);
     },
-    [fen, interactive, legalTargets, onMoveAttempt, playerColor, selectedSquare],
+    [fen, interactive, legalTargets, onMoveAttempt, parsedPosition, playerColor, selectedSquare],
   );
 
   const canDragPiece = useCallback(

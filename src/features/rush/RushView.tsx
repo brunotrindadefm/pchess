@@ -183,7 +183,7 @@ export function RushView({
 
   const sessionCtrl = usePuzzleSession('rush', {
     onSolved: (puzzle) => {
-      if (screenRef.current !== 'playing' || endingRef.current) {
+      if (screenRef.current !== 'playing' || endingRef.current || livesRef.current <= 0) {
         return;
       }
       const nextScore = scoreRef.current + 1;
@@ -474,6 +474,22 @@ export function RushView({
     </div>
   );
 
+  const mobileSubHeader = (
+    <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
+      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-warn">
+        <Zap className="h-3.5 w-3.5" />
+        <span>Rush {variant === 'survival' ? 'Sobrevivência' : variant}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void finishRun(variant)}
+        className="rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-semibold text-ink-secondary hover:bg-surface hover:text-danger"
+      >
+        Encerrar
+      </button>
+    </div>
+  );
+
   return (
     <PuzzleWorkspace
       session={sessionCtrl.session}
@@ -498,6 +514,7 @@ export function RushView({
       showNextButton={false}
       hideHintAndSolution={true}
       panelHeader={panelHeader}
+      mobileSubHeader={mobileSubHeader}
     />
   );
 }

@@ -10,6 +10,8 @@ import type {
 import type { DbTx } from './db';
 
 export const MAX_SYNC_BATCH_SIZE = 500;
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes clock skew tolerance
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{3,8}$/i;
 export const DEFAULT_DATASET_VERSION = '2026-04-v1';
 
 const VALID_BOARD_THEMES = new Set<BoardTheme>(['clube', 'nogueira', 'ardosia']);
@@ -122,7 +124,7 @@ function normalizeNonNegInt(value: unknown, fallback = 0): number {
 function normalizeTimestamp(value: unknown, fallback: number): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return fallback;
-  return Math.floor(num);
+  return Math.min(Math.floor(num), fallback + MAX_FUTURE_SKEW_MS);
 }
 
 function normalizeCursorMap(raw: unknown): Record<string, number> {
@@ -245,10 +247,9 @@ export function validateProfileInput(
       ? obj.datasetVersion.trim().slice(0, 64)
       : DEFAULT_DATASET_VERSION;
 
-  const avatarColor =
-    typeof obj.avatarColor === 'string' && obj.avatarColor.trim().length > 0
-      ? obj.avatarColor.trim().slice(0, 32)
-      : undefined;
+  const rawAvatarColor =
+    typeof obj.avatarColor === 'string' ? obj.avatarColor.trim() : '';
+  const avatarColor = HEX_COLOR_PATTERN.test(rawAvatarColor) ? rawAvatarColor : undefined;
 
   const totalSolved = normalizeNonNegInt(obj.totalSolved, 0);
   const totalAttempted = Math.max(totalSolved, normalizeNonNegInt(obj.totalAttempted, 0));

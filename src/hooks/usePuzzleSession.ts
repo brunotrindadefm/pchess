@@ -133,7 +133,12 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
         }
         const setupUci = puzzle.moves[0];
         if (setupUci && setupUci.length >= 4) {
-          playMoveSound(curr.fen, setupUci.slice(0, 2), setupUci.slice(2, 4));
+          playMoveSound(
+            curr.fen,
+            setupUci.slice(0, 2),
+            setupUci.slice(2, 4),
+            setupUci[4] as PromotionPiece | undefined,
+          );
         }
         const afterSetup = applyOpponentSetup(curr);
         sessionRef.current = afterSetup;
@@ -315,7 +320,7 @@ export function usePuzzleSession(mode: PuzzleMode, callbacks: PuzzleSessionCallb
     setHintArrow(null);
     setPendingPromotion(null);
 
-    if (!errorNotifiedRef.current) {
+    if (!errorNotifiedRef.current && current.phase !== 'solved' && current.phase !== 'analyzing') {
       errorNotifiedRef.current = true;
       callbacksRef.current.onFirstError?.(current.puzzle);
     }

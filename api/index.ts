@@ -171,12 +171,6 @@ export async function handleApiRequest(req: Request): Promise<Response> {
         return jsonResponse({ error: bodyResult.error }, bodyResult.status);
       }
       const body = asRecord(bodyResult.data);
-
-      const db = await getDb();
-      const now = Date.now();
-      await pruneExpiredSessions(db, now);
-
-      const ip = extractClientIp(req);
       const nickCheck = validateNickname(body.nickname);
       const passCheck = validatePassword(body.password);
 
@@ -185,17 +179,6 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       }
       if (!passCheck.ok) {
         return jsonResponse({ error: passCheck.error }, 400);
-      }
-
-      const rateStatus = await checkAuthRateLimit(db, ip, nickCheck.nicknameNorm, now);
-      if (rateStatus.blocked) {
-        return jsonResponse(
-          {
-            error: 'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.',
-          },
-          429,
-          { 'Retry-After': String(rateStatus.retryAfterSec) },
-        );
       }
 
       let initialRating: InitialRatingOption = 1200;
@@ -207,6 +190,22 @@ export async function handleApiRequest(req: Request): Promise<Response> {
           );
         }
         initialRating = body.initialRating;
+      }
+
+      const db = await getDb();
+      const now = Date.now();
+      await pruneExpiredSessions(db, now);
+
+      const ip = extractClientIp(req);
+      const rateStatus = await checkAuthRateLimit(db, ip, nickCheck.nicknameNorm, now);
+      if (rateStatus.blocked) {
+        return jsonResponse(
+          {
+            error: 'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.',
+          },
+          429,
+          { 'Retry-After': String(rateStatus.retryAfterSec) },
+        );
       }
 
       const rememberMe = body.rememberMe !== false;

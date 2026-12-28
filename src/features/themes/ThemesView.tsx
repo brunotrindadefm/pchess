@@ -48,6 +48,7 @@ export function ThemesView({
   const [themeCount, setThemeCount] = useState<number>(0);
 
   const cursorRef = useRef<number>(0);
+  const loadSeqRef = useRef<number>(0);
 
   const sessionCtrl = usePuzzleSession('theme', {
     onSolved: (puzzle, info) => {
@@ -81,10 +82,14 @@ export function ThemesView({
 
   const loadThemePuzzle = useCallback(
     async (entry: ThemeCatalogEntry, filter: RatingFilter, resetCursor: boolean = false) => {
+      const seq = ++loadSeqRef.current;
       setLoading(true);
       setLoadError(null);
       try {
         const shard = await loadThemeShard(entry.slug, manifest.version);
+        if (seq !== loadSeqRef.current) {
+          return;
+        }
         const range = RATING_RANGES[filter];
         const sliced = sliceThemeByRating(shard.rows, range.min, range.max);
         setThemeCount(sliced.length);
@@ -117,6 +122,9 @@ export function ThemesView({
         sessionCtrl.loadPuzzle(puzzle);
         setLoading(false);
       } catch (err) {
+        if (seq !== loadSeqRef.current) {
+          return;
+        }
         setLoadError(
           err instanceof Error
             ? err.message
@@ -134,12 +142,17 @@ export function ThemesView({
     void loadThemePuzzle(entry, ratingFilter, true);
   };
 
+  const closeTheme = () => {
+    loadSeqRef.current += 1;
+    setActiveTheme(null);
+  };
+
   if (activeTheme) {
     const panelHeader = (
       <div className="space-y-3">
         <button
           type="button"
-          onClick={() => setActiveTheme(null)}
+          onClick={closeTheme}
           className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-deep hover:text-ink"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -185,7 +198,7 @@ export function ThemesView({
       <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
         <button
           type="button"
-          onClick={() => setActiveTheme(null)}
+          onClick={closeTheme}
           className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-1 text-xs font-semibold text-ink-secondary hover:text-ink"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

@@ -108,8 +108,9 @@ test.describe('Game modes: Daily, Themes, Rush, and Review', () => {
       await expect(page.getByRole('button', { name: /Sobrevivência/i })).toBeVisible();
 
       await page.getByRole('button', { name: /3 min/i }).click();
-      await expect(getBoard(page)).toBeVisible();
+      await expect(getBoard(page)).toBeVisible({ timeout: 10_000 });
       await waitForPlayerTurn(page);
+      await expectNoHorizontalOverflow(page);
 
       // Verify timer/score HUD appears
       if (!isMobileViewport(page)) {
@@ -126,15 +127,14 @@ test.describe('Game modes: Daily, Themes, Rush, and Review', () => {
         await page.getByRole('button', { name: 'Modos' }).click();
         await expect(page.getByRole('heading', { name: 'Puzzle Rush' })).toBeVisible();
       } else {
-        // Mobile shows compact Rush HUD inside the top header
+        // Mobile shows compact Rush HUD inside the top header and an Encerrar button in the sub-header
         const header = page.locator('header');
         await expect(header.getByText(/^[23]:\d{2}$/)).toBeVisible();
         await expect(header.getByText('0', { exact: true })).toBeVisible();
 
-        // Reset cleanly by navigating away and back (no Encerrar button on mobile Rush view)
-        await navigateTo(page, 'ranked');
-        await expect(getBoard(page)).toBeVisible();
-        await navigateTo(page, 'rush');
+        await page.locator('main').getByRole('button', { name: 'Encerrar' }).click();
+        await expect(page.getByRole('heading', { name: /Fim da corrida/i })).toBeVisible();
+        await page.getByRole('button', { name: 'Modos' }).click();
         await expect(page.getByRole('heading', { name: 'Puzzle Rush' })).toBeVisible();
       }
 

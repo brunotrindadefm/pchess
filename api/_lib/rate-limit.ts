@@ -61,38 +61,27 @@ export async function checkAuthRateLimit(
 }
 
 async function incrementKey(db: DbClient, key: string, now: number): Promise<void> {
-  const { rows } = await db.query<AuthAttemptRow>(
-    `SELECT key, attempts, window_start, locked_until
-     FROM auth_attempts
-     WHERE key = $1`,
-    [key],
-  );
-
-  const row = rows[0];
-  if (!row || now - Number(row.window_start) >= RATE_LIMIT_WINDOW_MS) {
-    await db.query(
-      `INSERT INTO auth_attempts (key, attempts, window_start, locked_until)
-       VALUES ($1, 1, $2, 0)
-       ON CONFLICT (key) DO UPDATE SET
-         attempts = 1,
-         window_start = $2,
-         locked_until = 0`,
-      [key, now],
-    );
-    return;
-  }
-
-  const nextAttempts = Number(row.attempts) + 1;
-  const lockedUntil =
-    nextAttempts >= RATE_LIMIT_MAX_ATTEMPTS
-      ? Math.max(Number(row.locked_until), now + RATE_LIMIT_WINDOW_MS)
-      : Number(row.locked_until);
+  const windowCutoff = now - RATE_LIMIT_WINDOW_MS;
+  const lockUntil = now + RATE_LIMIT_WINDOW_MS;
 
   await db.query(
-    `UPDATE auth_attempts
-     SET attempts = $2, locked_until = $3
-     WHERE key = $1`,
-    [key, nextAttempts, lockedUntil],
+    `INSERT INTO auth_attempts (key, attempts, window_start, locked_until)
+     VALUES ($1, 1, $2, 0)
+     ON CONFLICT (key) DO UPDATE SET
+       attempts = CASE
+         WHEN auth_attempts.window_start <= $3 THEN 1
+         ELSE auth_attempts.attempts + 1
+       END,
+       window_start = CASE
+         WHEN auth_attempts.window_start <= $3 THEN $2
+         ELSE auth_attempts.window_start
+       END,
+       locked_until = CASE
+         WHEN auth_attempts.window_start <= $3 THEN 0
+         WHEN auth_attempts.attempts + 1 >= $4 THEN GREATEST(auth_attempts.locked_until, $5)
+         ELSE auth_attempts.locked_until
+       END`,
+    [key, now, windowCutoff, RATE_LIMIT_MAX_ATTEMPTS, lockUntil],
   );
 }
 

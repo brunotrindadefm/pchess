@@ -267,9 +267,20 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
       }
 
       if (latestResponse) {
-        const synced = await applyServerSyncSnapshot(latestResponse);
-        lastPullAt = Date.now();
-        options.onProfileSynced?.(synced);
+        const latestLocal = options.getProfile();
+        const localChangedInFlight =
+          latestLocal !== null &&
+          latestLocal.id === profile.id &&
+          latestLocal.updatedAt > profile.updatedAt;
+        if (localChangedInFlight) {
+          // Avoid overwriting newer local progress with a snapshot merged before the move;
+          // advance the next flush cycle instead.
+          dirtyDuringFlush = true;
+        } else {
+          const synced = await applyServerSyncSnapshot(latestResponse);
+          lastPullAt = Date.now();
+          options.onProfileSynced?.(synced);
+        }
       }
 
       setStatus('synced');
@@ -304,6 +315,15 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
 
     try {
       const response = await syncPull(profile.lastSyncedAt);
+      const latestLocal = options.getProfile();
+      if (
+        latestLocal !== null &&
+        latestLocal.id === profile.id &&
+        latestLocal.updatedAt > profile.updatedAt
+      ) {
+        scheduleDebounce();
+        return;
+      }
       const synced = await applyServerSyncSnapshot(response);
       lastPullAt = Date.now();
       options.onProfileSynced?.(synced);

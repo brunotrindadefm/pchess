@@ -10,6 +10,7 @@ import type {
 } from '@/types';
 import {
   deleteProfileScopedData,
+  getLocalStorageSafe,
   getProfileRecord,
   listAttemptRecords,
   listMistakeDeltasSince,
@@ -34,20 +35,6 @@ const AVATAR_COLORS = [
   '#b56e5c',
   '#8c72b5',
 ];
-
-function getLocalStorageSafe(): Storage | null {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
-      return (globalThis as { localStorage?: Storage }).localStorage ?? null;
-    }
-  } catch {
-    // Ignore storage access errors.
-  }
-  return null;
-}
 
 function generateRandomSeed(): number {
   try {

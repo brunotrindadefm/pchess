@@ -40,7 +40,6 @@ export function RankedView({
   const [autoAdvanceActive, setAutoAdvanceActive] = useState(false);
 
   const currentRowRef = useRef<CompactPuzzleRow | null>(null);
-  const currentBucketRef = useRef<string | null>(null);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ratedHandledRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
@@ -231,7 +230,6 @@ export function RankedView({
         );
         if (picked) {
           currentRowRef.current = picked.row;
-          currentBucketRef.current = bucketKey;
           const puzzle = hydratePuzzle(picked.row, manifest.themes);
 
           await profileCtrl.updateProfile(
@@ -270,7 +268,6 @@ export function RankedView({
         throw new Error('Nenhum puzzle disponível no momento.');
       }
       currentRowRef.current = picked.row;
-      currentBucketRef.current = fallbackKey;
       const puzzle = hydratePuzzle(picked.row, manifest.themes);
       if (mountedRef.current) {
         sessionCtrl.loadPuzzle(puzzle);

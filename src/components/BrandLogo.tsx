@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 export interface BrandLogoProps {
   size?: number;
   showWordmark?: boolean;
@@ -9,6 +11,8 @@ export function BrandLogo({
   showWordmark = true,
   className = '',
 }: BrandLogoProps) {
+  const clipId = useId();
+
   return (
     <span className={`inline-flex items-center gap-2 select-none ${className}`}>
       <svg
@@ -21,11 +25,11 @@ export function BrandLogo({
         className="shrink-0"
       >
         <defs>
-          <clipPath id="pchess-logo-clip">
+          <clipPath id={clipId}>
             <rect width="64" height="64" rx="14" />
           </clipPath>
         </defs>
-        <g clipPath="url(#pchess-logo-clip)">
+        <g clipPath={`url(#${clipId})`}>
           <rect width="64" height="64" fill="#22201d" />
           <rect x="0" y="0" width="32" height="32" fill="#322f2a" />
           <rect x="32" y="32" width="32" height="32" fill="#322f2a" />

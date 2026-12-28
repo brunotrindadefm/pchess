@@ -66,6 +66,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes pchess-shrink {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

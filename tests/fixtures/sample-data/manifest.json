@@ -1,0 +1,573 @@
+{
+  "version": "2026-04-sample-v1",
+  "generatedAt": "2026-04-01T00:00:00Z",
+  "totalPuzzles": 50,
+  "themes": [
+    "advancedPawn",
+    "advantage",
+    "anastasiaMate",
+    "arabianMate",
+    "attackingF2F7",
+    "attraction",
+    "backRankMate",
+    "balestraMate",
+    "bishopEndgame",
+    "blindSwineMate",
+    "bodenMate",
+    "capturingDefender",
+    "castling",
+    "clearance",
+    "collinearMove",
+    "cornerMate",
+    "crushing",
+    "defensiveMove",
+    "deflection",
+    "discoveredAttack",
+    "discoveredCheck",
+    "doubleBishopMate",
+    "doubleCheck",
+    "dovetailMate",
+    "enPassant",
+    "endgame",
+    "epauletteMate",
+    "equality",
+    "exposedKing",
+    "fork",
+    "hangingPiece",
+    "hookMate",
+    "interference",
+    "intermezzo",
+    "killBoxMate",
+    "kingsideAttack",
+    "knightEndgame",
+    "long",
+    "master",
+    "masterVsMaster",
+    "mate",
+    "mateIn1",
+    "mateIn2",
+    "mateIn3",
+    "mateIn4",
+    "mateIn5",
+    "middlegame",
+    "morphysMate",
+    "oneMove",
+    "opening",
+    "operaMate",
+    "pawnEndgame",
+    "pillsburysMate",
+    "pin",
+    "promotion",
+    "queenEndgame",
+    "queenRookEndgame",
+    "queensideAttack",
+    "quietMove",
+    "rookEndgame",
+    "sacrifice",
+    "short",
+    "skewer",
+    "smotheredMate",
+    "superGM",
+    "swallowstailMate",
+    "trappedPiece",
+    "triangleMate",
+    "underPromotion",
+    "veryLong",
+    "vukovicMate",
+    "xRayAttack",
+    "zugzwang"
+  ],
+  "buckets": {
+    "r_400": {
+      "min": 0,
+      "max": 499,
+      "count": 2,
+      "bytes": 272,
+      "sha8": "ca880576"
+    },
+    "r_500": {
+      "min": 500,
+      "max": 599,
+      "count": 2,
+      "bytes": 268,
+      "sha8": "84eb3719"
+    },
+    "r_600": {
+      "min": 600,
+      "max": 699,
+      "count": 2,
+      "bytes": 304,
+      "sha8": "beb3ef90"
+    },
+    "r_700": {
+      "min": 700,
+      "max": 799,
+      "count": 2,
+      "bytes": 275,
+      "sha8": "bc5638f7"
+    },
+    "r_800": {
+      "min": 800,
+      "max": 899,
+      "count": 2,
+      "bytes": 283,
+      "sha8": "c9fd93e6"
+    },
+    "r_900": {
+      "min": 900,
+      "max": 999,
+      "count": 2,
+      "bytes": 286,
+      "sha8": "c1bbbaac"
+    },
+    "r_1000": {
+      "min": 1000,
+      "max": 1099,
+      "count": 2,
+      "bytes": 283,
+      "sha8": "f0fd9ac9"
+    },
+    "r_1100": {
+      "min": 1100,
+      "max": 1199,
+      "count": 2,
+      "bytes": 300,
+      "sha8": "393efb3c"
+    },
+    "r_1200": {
+      "min": 1200,
+      "max": 1299,
+      "count": 2,
+      "bytes": 308,
+      "sha8": "dd41f639"
+    },
+    "r_1300": {
+      "min": 1300,
+      "max": 1399,
+      "count": 2,
+      "bytes": 290,
+      "sha8": "bf0f1a29"
+    },
+    "r_1400": {
+      "min": 1400,
+      "max": 1499,
+      "count": 2,
+      "bytes": 307,
+      "sha8": "473b0735"
+    },
+    "r_1500": {
+      "min": 1500,
+      "max": 1599,
+      "count": 2,
+      "bytes": 323,
+      "sha8": "98d8babc"
+    },
+    "r_1600": {
+      "min": 1600,
+      "max": 1699,
+      "count": 2,
+      "bytes": 291,
+      "sha8": "c0850d08"
+    },
+    "r_1700": {
+      "min": 1700,
+      "max": 1799,
+      "count": 2,
+      "bytes": 298,
+      "sha8": "7dcb794b"
+    },
+    "r_1800": {
+      "min": 1800,
+      "max": 1899,
+      "count": 2,
+      "bytes": 333,
+      "sha8": "42b6673d"
+    },
+    "r_1900": {
+      "min": 1900,
+      "max": 1999,
+      "count": 2,
+      "bytes": 305,
+      "sha8": "89c15df0"
+    },
+    "r_2000": {
+      "min": 2000,
+      "max": 2099,
+      "count": 2,
+      "bytes": 329,
+      "sha8": "39fba9dc"
+    },
+    "r_2100": {
+      "min": 2100,
+      "max": 2199,
+      "count": 2,
+      "bytes": 305,
+      "sha8": "47d78dcf"
+    },
+    "r_2200": {
+      "min": 2200,
+      "max": 2299,
+      "count": 2,
+      "bytes": 310,
+      "sha8": "86cfc002"
+    },
+    "r_2300": {
+      "min": 2300,
+      "max": 2399,
+      "count": 2,
+      "bytes": 293,
+      "sha8": "6d9ab052"
+    },
+    "r_2400": {
+      "min": 2400,
+      "max": 2499,
+      "count": 2,
+      "bytes": 319,
+      "sha8": "1825621a"
+    },
+    "r_2500": {
+      "min": 2500,
+      "max": 2599,
+      "count": 2,
+      "bytes": 332,
+      "sha8": "6bec8423"
+    },
+    "r_2600": {
+      "min": 2600,
+      "max": 2699,
+      "count": 2,
+      "bytes": 305,
+      "sha8": "c5f05e46"
+    },
+    "r_2700": {
+      "min": 2700,
+      "max": 2799,
+      "count": 2,
+      "bytes": 318,
+      "sha8": "ed2d193b"
+    },
+    "r_2800": {
+      "min": 2800,
+      "max": 4000,
+      "count": 2,
+      "bytes": 364,
+      "sha8": "beb794dc"
+    }
+  },
+  "themeShards": {
+    "advancedPawn": {
+      "count": 6,
+      "minRating": 1020,
+      "maxRating": 2775,
+      "bytes": 772,
+      "sha8": "d16e8360"
+    },
+    "advantage": {
+      "count": 2,
+      "minRating": 670,
+      "maxRating": 1575,
+      "bytes": 309,
+      "sha8": "a05a1fb7"
+    },
+    "anastasiaMate": {
+      "count": 4,
+      "minRating": 1125,
+      "maxRating": 2825,
+      "bytes": 603,
+      "sha8": "69568ad5"
+    },
+    "arabianMate": {
+      "count": 2,
+      "minRating": 1320,
+      "maxRating": 2375,
+      "bytes": 286,
+      "sha8": "763b7967"
+    },
+    "attackingF2F7": {
+      "count": 1,
+      "minRating": 620,
+      "maxRating": 620,
+      "bytes": 193,
+      "sha8": "1323a09a"
+    },
+    "attraction": {
+      "count": 2,
+      "minRating": 1425,
+      "maxRating": 2025,
+      "bytes": 332,
+      "sha8": "c56d04b6"
+    },
+    "backRankMate": {
+      "count": 8,
+      "minRating": 430,
+      "maxRating": 1425,
+      "bytes": 977,
+      "sha8": "1480094c"
+    },
+    "bodenMate": {
+      "count": 2,
+      "minRating": 1525,
+      "maxRating": 2675,
+      "bytes": 315,
+      "sha8": "78bab0e3"
+    },
+    "clearance": {
+      "count": 1,
+      "minRating": 2325,
+      "maxRating": 2325,
+      "bytes": 183,
+      "sha8": "28ee4fed"
+    },
+    "crushing": {
+      "count": 14,
+      "minRating": 730,
+      "maxRating": 2775,
+      "bytes": 1725,
+      "sha8": "61863b82"
+    },
+    "deflection": {
+      "count": 1,
+      "minRating": 1425,
+      "maxRating": 1425,
+      "bytes": 189,
+      "sha8": "4b0e6a2c"
+    },
+    "discoveredAttack": {
+      "count": 1,
+      "minRating": 1470,
+      "maxRating": 1470,
+      "bytes": 182,
+      "sha8": "68940685"
+    },
+    "discoveredCheck": {
+      "count": 3,
+      "minRating": 1470,
+      "maxRating": 2425,
+      "bytes": 444,
+      "sha8": "05d4dbde"
+    },
+    "doubleCheck": {
+      "count": 6,
+      "minRating": 1625,
+      "maxRating": 2860,
+      "bytes": 906,
+      "sha8": "132de168"
+    },
+    "endgame": {
+      "count": 19,
+      "minRating": 430,
+      "maxRating": 2775,
+      "bytes": 2239,
+      "sha8": "282e82af"
+    },
+    "epauletteMate": {
+      "count": 1,
+      "minRating": 2125,
+      "maxRating": 2125,
+      "bytes": 190,
+      "sha8": "316b2f8b"
+    },
+    "fork": {
+      "count": 6,
+      "minRating": 730,
+      "maxRating": 2775,
+      "bytes": 776,
+      "sha8": "5b16c09b"
+    },
+    "hangingPiece": {
+      "count": 1,
+      "minRating": 670,
+      "maxRating": 670,
+      "bytes": 175,
+      "sha8": "bf6bc805"
+    },
+    "kingsideAttack": {
+      "count": 11,
+      "minRating": 520,
+      "maxRating": 2825,
+      "bytes": 1525,
+      "sha8": "4771ea14"
+    },
+    "long": {
+      "count": 12,
+      "minRating": 1825,
+      "maxRating": 2860,
+      "bytes": 1722,
+      "sha8": "d447fb67"
+    },
+    "master": {
+      "count": 3,
+      "minRating": 1825,
+      "maxRating": 2860,
+      "bytes": 521,
+      "sha8": "cd747a17"
+    },
+    "mate": {
+      "count": 34,
+      "minRating": 430,
+      "maxRating": 2860,
+      "bytes": 4429,
+      "sha8": "492e54be"
+    },
+    "mateIn1": {
+      "count": 7,
+      "minRating": 430,
+      "maxRating": 1020,
+      "bytes": 845,
+      "sha8": "fbbb027d"
+    },
+    "mateIn2": {
+      "count": 16,
+      "minRating": 825,
+      "maxRating": 2675,
+      "bytes": 2064,
+      "sha8": "3b3b52de"
+    },
+    "mateIn3": {
+      "count": 9,
+      "minRating": 1825,
+      "maxRating": 2860,
+      "bytes": 1335,
+      "sha8": "9eae0ca1"
+    },
+    "mateIn4": {
+      "count": 2,
+      "minRating": 2575,
+      "maxRating": 2725,
+      "bytes": 344,
+      "sha8": "c8c0b3f7"
+    },
+    "middlegame": {
+      "count": 26,
+      "minRating": 520,
+      "maxRating": 2825,
+      "bytes": 3451,
+      "sha8": "91660745"
+    },
+    "oneMove": {
+      "count": 8,
+      "minRating": 430,
+      "maxRating": 1020,
+      "bytes": 963,
+      "sha8": "087e8ac2"
+    },
+    "opening": {
+      "count": 5,
+      "minRating": 620,
+      "maxRating": 2860,
+      "bytes": 776,
+      "sha8": "1a760121"
+    },
+    "operaMate": {
+      "count": 1,
+      "minRating": 1220,
+      "maxRating": 1220,
+      "bytes": 193,
+      "sha8": "dcf727b3"
+    },
+    "pawnEndgame": {
+      "count": 3,
+      "minRating": 1020,
+      "maxRating": 2625,
+      "bytes": 419,
+      "sha8": "d666003c"
+    },
+    "pin": {
+      "count": 3,
+      "minRating": 920,
+      "maxRating": 2025,
+      "bytes": 431,
+      "sha8": "64576894"
+    },
+    "promotion": {
+      "count": 4,
+      "minRating": 1020,
+      "maxRating": 2775,
+      "bytes": 522,
+      "sha8": "b7d4bee7"
+    },
+    "queenEndgame": {
+      "count": 1,
+      "minRating": 780,
+      "maxRating": 780,
+      "bytes": 161,
+      "sha8": "67723442"
+    },
+    "queenRookEndgame": {
+      "count": 1,
+      "minRating": 1075,
+      "maxRating": 1075,
+      "bytes": 176,
+      "sha8": "627e088d"
+    },
+    "rookEndgame": {
+      "count": 7,
+      "minRating": 430,
+      "maxRating": 1670,
+      "bytes": 846,
+      "sha8": "a4bcaec2"
+    },
+    "sacrifice": {
+      "count": 21,
+      "minRating": 1125,
+      "maxRating": 2860,
+      "bytes": 2926,
+      "sha8": "d097339e"
+    },
+    "short": {
+      "count": 28,
+      "minRating": 730,
+      "maxRating": 2775,
+      "bytes": 3481,
+      "sha8": "b448e36a"
+    },
+    "skewer": {
+      "count": 2,
+      "minRating": 970,
+      "maxRating": 1975,
+      "bytes": 276,
+      "sha8": "d0f6eaa8"
+    },
+    "smotheredMate": {
+      "count": 4,
+      "minRating": 1365,
+      "maxRating": 2075,
+      "bytes": 579,
+      "sha8": "b69a7163"
+    },
+    "superGM": {
+      "count": 1,
+      "minRating": 2860,
+      "maxRating": 2860,
+      "bytes": 207,
+      "sha8": "94a20451"
+    },
+    "trappedPiece": {
+      "count": 1,
+      "minRating": 1575,
+      "maxRating": 1575,
+      "bytes": 194,
+      "sha8": "2740d5a7"
+    },
+    "underPromotion": {
+      "count": 2,
+      "minRating": 2225,
+      "maxRating": 2775,
+      "bytes": 299,
+      "sha8": "8e6b43fc"
+    },
+    "veryLong": {
+      "count": 2,
+      "minRating": 2575,
+      "maxRating": 2725,
+      "bytes": 345,
+      "sha8": "d08a5268"
+    }
+  },
+  "daily": {
+    "epochDate": "2026-01-01",
+    "count": 20,
+    "bytes": 2623,
+    "sha8": "dbe8551a"
+  }
+}

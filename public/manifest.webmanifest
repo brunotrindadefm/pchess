@@ -1,0 +1,32 @@
+{
+  "name": "pchess — Puzzles de Xadrez",
+  "short_name": "pchess",
+  "description": "Puzzles táticos de xadrez ilimitados, offline-first, com Puzzle Rush, temas táticos, Puzzle do Dia e revisão espaçada.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "lang": "pt-BR",
+  "theme_color": "#1d1c1a",
+  "background_color": "#1d1c1a",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

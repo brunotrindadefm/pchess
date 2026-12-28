@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a bug, regression, or unexpected behavior in pchess.
+title: '[Bug]: '
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Briefly describe what went wrong.
+      placeholder: Daily puzzle fails to load after switching tabs while offline.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the minimal steps needed to reproduce the issue.
+      placeholder: |
+        1. Open the app on...
+        2. Click...
+        3. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Mobile (390×844)
+        - Desktop (1280×800)
+        - Mobile & Desktop
+        - Offline / PWA
+        - Stockfish analysis
+        - API / Sync
+        - ETL / Dataset
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Environment, logs, or screenshots
+      description: Browser/OS version, console errors, or screenshots (optional).

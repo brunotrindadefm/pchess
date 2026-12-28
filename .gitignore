@@ -11,6 +11,17 @@ build/
 coverage/
 *.tsbuildinfo
 
+# Local dev database (PGlite) & Vercel CLI
+.local/
+.vercel/
+
+# Generated engine binaries (copied from node_modules/stockfish)
+public/engine/
+
+# Playwright artifacts
+playwright-report/
+test-results/
+
 # Logs
 logs/
 *.log
@@ -21,7 +32,7 @@ pnpm-debug.log*
 
 # Environment variables
 .env
-.env*
+.env.*
 !.env.example
 
 # Python (ETL / data pipeline scripts)

@@ -92,9 +92,15 @@ export async function authLogout(): Promise<void> {
 
 export async function authMe(): Promise<AuthResponse | null> {
   try {
-    return await apiRequest<AuthResponse>('/api/auth/me', {
+    const data = await apiRequest<
+      AuthResponse | { authenticated: false; user: null; profile: null }
+    >('/api/auth/me', {
       method: 'GET',
     });
+    if (!data || ('authenticated' in data && !data.authenticated) || !data.user || !data.profile) {
+      return null;
+    }
+    return data;
   } catch (err) {
     if (err instanceof SyncApiError && err.status === 401) {
       return null;

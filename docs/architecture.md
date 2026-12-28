@@ -1,6 +1,6 @@
 # pchess — MVP Technical Blueprint
 
-> Executable architecture document for **pchess** (`p` for puzzles): a zero-cost-tier (**$0**), mobile-first chess puzzle web application and installable PWA hosted on **Vercel (Hobby plan)** with a **single catch-all Vercel Function (`api/[...route].ts`)** and **Vercel Storage → Neon Postgres** for offline-first Mobile ↔ Desktop synchronization, powered by ~150,000 real puzzles from the **Lichess CC0** database and structured for conflict-free parallel worker execution.
+> Executable architecture document for **pchess** (`p` for puzzles): a zero-cost-tier (**$0**), mobile-first chess puzzle web application and installable PWA hosted on **Vercel (Hobby plan)** with a **single catch-all Vercel Function (`api/index.ts`, routed via `/api/(.*) -> /api/index?__route=$1`)** and **Vercel Storage → Neon Postgres** for offline-first Mobile ↔ Desktop synchronization, powered by ~150,000 real puzzles from the **Lichess CC0** database and structured for conflict-free parallel worker execution.
 >
 > **Language convention:** All engineering documentation, identifiers, and API contracts are written in **English**. The end-user web UI (labels, navigation, copy, and the 73 tactical theme display names) remains in **Brazilian Portuguese (`pt-BR`)** for the MVP.
 
@@ -10,25 +10,25 @@
 
 | Layer | Choice | Technical Rationale |
 |---|---|---|
-| **Frontend** | React 19 + Vite 6 + TypeScript 5.8 + Tailwind CSS v4 | Fast static builds, strict typing, and CSS-first styling consuming design tokens from `brand/brand-preview.html` as the single source of truth. |
-| **Chess & Board** | `chess.js` (`^1.1`) + `react-chessboard` (`^5`) | Official move/checkmate validation; **note:** v5 consolidated board props into a single `options` object (`<Chessboard options={...} />`). |
-| **Post-Puzzle Analysis** | `stockfish` (`lite-single` WASM) in a Web Worker | ~1.7–2.5 MB compressed, **no `SharedArrayBuffer`** and no COOP/COEP headers; **lazy-loaded** only when the user clicks *Analisar*. Isolated under GPL-3.0 via UCI `postMessage`. |
-| **Dataset ($0)** | ~150k Lichess CC0 puzzles as static JSON shards | Served from the **Vercel Edge Network** with automatic Brotli compression; initial mobile load is only **~345 KB** (`manifest.json` + 1 rating bucket). |
-| **Deploy & Backend ($0)** | **Vercel (Hobby plan)** + single catch-all **`api/[...route].ts`** | One Web `Request`/`Response` Serverless Function handles all 6 logical routes (`/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`), staying well below Hobby tier limits, with zero CORS and first-party `HttpOnly` cookies. Mounted directly as Vite dev middleware and tested directly in Vitest. |
-| **Database & Offline-First Sync** | **IndexedDB** (immediate writes, 4 stores) + **Vercel Storage → Neon Postgres** | Production uses standard **`pg` + `@vercel/functions` (`attachDatabasePool`)** over pooled `POSTGRES_URL` / `DATABASE_URL` (Free tier: 1 GB storage, 100 CU-hours/month, 5 GB egress, scale-to-zero after 5 min with auto wake-up) for 100% standard PostgreSQL portability. Local dev & tests use **`@electric-sql/pglite`** (`devDependency`, dynamically imported ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL`, excluded from Vercel bundles via `excludeFiles`). |
+| **Frontend** | React 19 + Vite 8 + TypeScript 7 + Tailwind CSS v4 | Fast static builds, strict typing, and CSS-first styling consuming design tokens from `brand/brand-preview.html` as the single source of truth. |
+| **Chess & Board** | `chess.js` (`^1.4`) + `react-chessboard` (`^5`) | Official move/checkmate validation; **note:** v5 consolidated board props into a single `options` object (`<Chessboard options={...} />`). |
+| **Post-Puzzle Analysis** | `stockfish` (`^19`, `lite-single` WASM) in a Web Worker | ~1.8 MB raw WASM, **no `SharedArrayBuffer`** and no COOP/COEP headers; **lazy-loaded** only when the user clicks *Analisar*. Isolated under GPL-3.0 via UCI `postMessage`. |
+| **Dataset ($0)** | ~150k Lichess CC0 puzzles as static JSON shards | Served from the **Vercel Edge Network** with automatic Brotli compression; initial mobile load is ~376 KB (`manifest.json` + 1 rating bucket). |
+| **Deploy & Backend ($0)** | **Vercel (Hobby plan)** + single catch-all **`api/index.ts`** | One Web `Request`/`Response` Serverless Function (routed via `vercel.json` rewrite `/api/(.*) -> /api/index?__route=$1`) handles `/api/health`, `/api/auth/{register,login,logout,me}`, and `/api/sync/{pull,push}`, staying well below Hobby tier limits, with zero CORS and first-party `HttpOnly` cookies. Mounted directly as Vite dev middleware and tested directly in Vitest. |
+| **Database & Offline-First Sync** | **IndexedDB** (immediate writes, 4 stores) + **Vercel Storage → Neon Postgres** | Production uses standard **`pg` + `@vercel/functions` (`attachDatabasePool`)** over pooled `POSTGRES_URL` / `DATABASE_URL` (Free tier: 1 GB storage, 100 CU-hours/month, 5 GB egress, scale-to-zero after 5 min with auto wake-up) for 100% standard PostgreSQL portability. Local dev & tests use **`@electric-sql/pglite`** (`devDependency`, dynamically imported ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL`, excluded from Vercel bundles via `excludeFiles`). Schema tables are initialized lazily on cold start from `api/_lib/schema.ts`. |
 | **Mobile & PWA** | `vite-plugin-pwa` (Workbox) + zero-scroll `100dvh` layout | Installable on Android/iOS, LRU offline cache for visited shards (`maxEntries: 20`), `touch-action: none`, optional cancellable auto-advance, and first-touch Web Audio unlock. |
-| **Testing** | Vitest (unit `src/core` + API integration against PGlite `memory://`) + Playwright | Deterministic verification of puzzle/sync/auth logic and touch E2E flows at `390×844` (mobile) and `1280×800` (desktop). |
+| **Testing & CI** | Vitest 5 (unit `src/core`, `src/storage`, `src/engine` + API integration against PGlite `memory://`) + Playwright + SHA-pinned GitHub Actions | Deterministic verification of puzzle/sync/auth logic and touch E2E flows at `390×844` (mobile) and `1280×800` (desktop), with CI actions pinned to immutable commit SHAs. |
 
 ### Locked-In Code Review & Simplification Decisions
 
 The following decisions are authoritative across all implementation waves:
 
-1. **Single Catch-All API Function (`api/[...route].ts`):** Standard Web `Request`/`Response` router serving `/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`. Mounted directly as Vite dev middleware in `vite.config.ts` and invoked directly in Vitest (`tests/api/*`).
-2. **Standard PostgreSQL + Zero-Setup Local PGlite:** Production connects to **Vercel Storage → Neon Postgres** via `pg` + `attachDatabasePool` (`POSTGRES_URL` / `DATABASE_URL`, pooled via PgBouncer). Local dev and tests dynamically import `@electric-sql/pglite` ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` in dev, `memory://` in Vitest), with `@electric-sql/pglite` excluded from Vercel Function bundles in `vercel.json`. Any future migration to self-hosted PostgreSQL requires only swapping `DATABASE_URL`.
-3. **Strict Auth Security & UX Contract:** Nickname `3–20` chars (`^[a-zA-Z0-9_]{3,20}$`); Password/PIN `4–128` chars hashed with `scrypt` + `timingSafeEqual`; `register` accepts `initialRating` (`800 | 1200 | 1600`) and `rememberMe` (`30d` persistent vs session cookie); `auth_attempts` table enforces rate limiting; all API responses include `Cache-Control: no-store`; `POST` routes enforce `Content-Type: application/json` and `Origin`/`Host` validation; `sync/push` caps batches at `<= 500` items; **zero demo accounts or hardcoded demo buttons in production**.
-4. **Simplified Offline-First Sync (No `sync_queue`, No Dual Adapters):** Instead of maintaining a separate `sync_queue` IndexedDB store and dual `LocalOnlyAdapter`/`RemoteSyncAdapter` boilerplate, store a single `lastSyncedAt` epoch-ms watermark per profile and push IndexedDB deltas where `updatedAt > lastSyncedAt` with a **15–30s debounce** (or every ~5 puzzles + `pagehide`/`online`) to preserve Neon Free Tier compute hours (100 CU-hours/month).
+1. **Single Catch-All API Function (`api/index.ts`):** Standard Web `Request`/`Response` router routed via `vercel.json` rewrite `/api/(.*) -> /api/index?__route=$1`, serving `/api/health`, `/api/auth/{register,login,logout,me}`, and `/api/sync/{pull,push}`. Mounted directly as Vite dev middleware in `vite.config.ts` and invoked directly in Vitest (`tests/api/*`).
+2. **Standard PostgreSQL + Zero-Setup Local PGlite:** Production connects to **Vercel Storage → Neon Postgres** via `pg` + `attachDatabasePool` (`POSTGRES_URL` / `DATABASE_URL`, pooled via PgBouncer). Runtime DDL statements live in `api/_lib/schema.ts` and are initialized idempotently on cold start via `ensureSchema()`. Local dev and tests dynamically import `@electric-sql/pglite` ONLY when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` in dev, `memory://` in Vitest), with `node_modules/@electric-sql/pglite/**` excluded from Vercel Function bundles in `vercel.json`. Any future migration to self-hosted PostgreSQL requires only swapping `DATABASE_URL`.
+3. **Strict Auth Security & UX Contract:** Nickname `3–20` chars (`^[a-zA-Z0-9_]{3,20}$`); Password/PIN `4–128` chars hashed with `scrypt` + `timingSafeEqual`; `register` accepts `initialRating` (`800 | 1200 | 1600`) and `rememberMe` (`30d` persistent vs session cookie); `auth_attempts` table (`api/_lib/rate-limit.ts`) enforces rate limiting (8 failed attempts / 15 min per hashed IP and nickname); all API responses include `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (with broader app/API security headers being standardized in Onda 1); `POST` routes enforce `Content-Type: application/json`, 512 KB body limit, and `Origin`/`Host` validation; `sync/push` caps batches at `<= 500` items; **zero demo accounts or hardcoded demo buttons in production**.
+4. **Simplified Offline-First Sync (No `sync_queue`, No Dual Adapters):** Instead of maintaining a separate `sync_queue` IndexedDB store and dual `LocalOnlyAdapter`/`RemoteSyncAdapter` boilerplate, store a single `lastSyncedAt` epoch-ms watermark per profile and push IndexedDB deltas where `updatedAt > lastSyncedAt` with a **20s debounce** (or every 5 puzzles + `visibilitychange`/`pagehide`/`online`) to preserve Neon Free Tier compute hours (100 CU-hours/month). In Onda 1, incremental server pulls are standardized on a monotonic `server_updated_at` watermark so cross-device delta sync stays resilient to client clock skew.
 5. **No `TransferModal` or `PC1-...` Codec in MVP:** Portable export codes (`TransferModal` + `CompressionStream` `PC1-...` codec + `#import=` hash routing) are removed from the MVP; 10-second Nickname + Password/PIN account creation with automatic guest migration replaces manual transfer cleanly.
-6. **Cache, Rewrite & Workbox Hygiene:** `/data/manifest.json` and `/data/daily.json` use `Cache-Control: public, max-age=300, stale-while-revalidate=86400` (never `immutable`); Workbox sets `globIgnores: ['data/**', 'engine/**']`, `/api/*` as `NetworkOnly`, and shard LRU capped at `maxEntries: 20`; the SPA rewrite in `vercel.json` excludes `/api/*`, `/data/*`, `/engine/*`, and static files.
+6. **Cache, Rewrite & Workbox Hygiene:** `/data/manifest.json` and `/data/daily.json` use `Cache-Control: public, max-age=300, stale-while-revalidate=86400` (never `immutable`); Workbox sets `globIgnores: ['data/**', 'engine/**']`, `/api/*` as `NetworkOnly`, and shard LRU capped at `maxEntries: 20`; `vercel.json` rewrites `/api/(.*)` to `/api/index?__route=$1` and excludes `/api/*`, `/data/*`, `/engine/*`, and static files from the SPA fallback rewrite.
 7. **Prototype Location:** Static HTML UI prototypes live in `docs/mocks/` (`docs/mocks/mock-preview.html` and `docs/mocks/mock-auth.html`).
 
 ### MVP Feature Set
@@ -36,8 +36,8 @@ The following decisions are authoritative across all implementation waves:
 1. **Ranked Unlimited (*Ranqueado Ilimitado*):** Continuous Glicko-2 rating with anti-repetition and optional cancellable auto-advance.
 2. **Puzzle Rush / Survival (*Puzzle Rush / Sobrevivência*):** `3 min`, `5 min`, and `Sobrevivência` (3 lives).
 3. **Tactical Theme Training (*Treino por Tema Tático*):** All **73 official Lichess themes** grouped into 7 `pt-BR` categories + rating range filter.
-4. **Daily Puzzle + Post-Puzzle Analysis (*Puzzle do Dia + Análise*):** Deterministic calendar + single-threaded Stockfish WASM.
-5. **Spaced Repetition Mistake Review (*Revisar Meus Erros*):** Local + cloud-synced Leitner SRS queue to drill missed patterns.
+4. **Daily Puzzle + Post-Puzzle Analysis (*Puzzle do Dia + Análise*):** 7-day interactive selector strip over 730 pre-curated daily puzzles (share card planned for v1.1) + lazy-loaded single-threaded Stockfish 19 WASM.
+5. **Spaced Repetition Mistake Review (*Revisar Meus Erros*):** Local + cloud-synced 5-box Leitner SRS queue automatically populated by Ranked mode mistakes (with Rush/Themes/Daily integration planned for v1.1).
 
 ### Visual Single Source of Truth (`brand/brand-preview.html` → `src/styles/tokens.css`)
 
@@ -58,9 +58,9 @@ In Wave 0, every visual token in `src/styles/tokens.css` derives directly from `
 ## 1. Repository Folder Structure
 
 ```text
-chess-puzzles/
+pchess/
 ├── .env.example                       # Optional DATABASE_URL / POSTGRES_URL template
-├── vercel.json                        # SPA rewrite (excluding /api, /data, /engine, files), Cache-Control, excludeFiles
+├── vercel.json                        # API & SPA rewrites (/api/(.*) -> /api/index?__route=$1), Cache-Control, excludeFiles
 ├── brand/                             # Visual identity & tokens (single source of truth; do not modify in feature waves)
 │   ├── brand-preview.html
 │   ├── pchess-icon.svg
@@ -71,12 +71,13 @@ chess-puzzles/
 │       ├── mock-preview.html          # Gameplay UI prototype (read-only reference)
 │       └── mock-auth.html             # Sign in / Register / Guest UI prototype (read-only reference)
 ├── api/                               # Single Vercel Function + private _lib/ helpers (Node 24)
-│   ├── [...route].ts                  # Catch-all Web Request/Response router (/api/auth/* and /api/sync/*)
+│   ├── index.ts                       # Catch-all Web Request/Response router (/api/health, /api/auth/*, /api/sync/*)
 │   └── _lib/                          # "_" prefix is not exposed as a Vercel endpoint
 │       ├── db.ts                      # pg + attachDatabasePool (prod) | dynamic @electric-sql/pglite (local dev/tests)
-│       ├── schema.sql                 # Idempotent PostgreSQL DDL (users, sessions, profiles, seen_puzzles, mistake_queue, auth_attempts)
-│       ├── auth.ts                    # scrypt + timingSafeEqual, HttpOnly cookies, Origin/Host checks, rate limiting
-│       └── merge.ts                   # Deterministic offline-first client <-> server conflict resolution
+│       ├── schema.ts                  # Runtime idempotent PostgreSQL DDL statements initialized lazily on cold start
+│       ├── auth.ts                    # scrypt + timingSafeEqual, HttpOnly cookies, Origin/Host checks, body size limit
+│       ├── rate-limit.ts              # PostgreSQL auth_attempts sliding-window rate limiter (8 attempts / 15 min)
+│       └── merge.ts                   # Deterministic offline-first client <-> server conflict resolution & UNNEST upserts
 ├── scripts/
 │   ├── copy-stockfish.mjs             # Copies stockfish-*-lite-single.{js,wasm} from node_modules to public/engine/
 │   └── etl/
@@ -85,7 +86,7 @@ chess-puzzles/
 │       └── verify-dataset.mjs         # Validates integrity, 73 themes, quotas, rating distribution, and size budgets
 ├── public/
 │   ├── manifest.webmanifest           # PWA manifest (standalone, icons, theme_color #1d1c1a)
-│   ├── icons/                         # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
+│   ├── icons/                         # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png, favicon.svg
 │   ├── engine/                        # stockfish-lite-single.js + stockfish-lite-single.wasm (gitignored, copied on build)
 │   └── data/                          # ETL-generated static shards (CDN in prod; --sample for local dev)
 │       ├── manifest.json              # Dataset version, 73-theme dictionary (0..72), shard counts & hashes
@@ -106,9 +107,9 @@ chess-puzzles/
 │   │   └── globals.css                # Tailwind v4 + dvh, safe-area, and touch-action utilities
 │   ├── types/                         # Pure TypeScript contracts shared across frontend, core, and api/
 │   │   ├── puzzle.ts                  # Puzzle, CompactPuzzleRow, DatasetManifest, ThemeCatalogEntry
-│   │   ├── profile.ts                 # BoardTheme, PlayerProfile, GlickoRating, RushRecords, MistakeEntry
+│   │   ├── profile.ts                 # BoardTheme, InitialRatingOption, PlayerProfile, GlickoRating, RushRecords, MistakeEntry
 │   │   ├── session.ts                 # PuzzlePhase, PuzzleSessionState, PuzzleAttempt, RushConfig
-│   │   ├── auth.ts                    # InitialRating, AuthUser, AuthState, RegisterRequest, LoginRequest, SyncPushPayload, SyncPullResponse
+│   │   ├── auth.ts                    # AuthUser, AuthState, GuestMigrationBundle, RegisterRequest, LoginRequest, AuthResponse, SyncPushPayload, SyncPullResponse, SyncStatus
 │   │   └── engine.ts                  # EngineEval, EngineLine, StockfishState
 │   ├── core/                          # 100% pure domain logic (ZERO imports of React, DOM, or IndexedDB)
 │   │   ├── glicko2.ts                 # Glicko-2 rating update (rating, RD, volatility)
@@ -116,26 +117,27 @@ chess-puzzles/
 │   │   ├── selector.ts                # Bijective deterministic permutation, cursors, and anti-repetition filter
 │   │   ├── srs.ts                     # Leitner spaced repetition (boxes 0..4) for Mistake Review
 │   │   ├── rush-engine.ts             # Rush difficulty curve, timer, and 3-lives rule
-│   │   ├── daily.ts                   # Deterministic local YYYY-MM-DD -> daily.json mapping
+│   │   ├── daily.ts                   # Deterministic local YYYY-MM-DD -> daily.json mapping & 7-day key helper
 │   │   ├── themes.ts                  # Typed access to the 73-theme PT-BR catalog (7 categories)
-│   │   └── codec.ts                   # Hydration of CompactPuzzleRow -> Puzzle (no PC1 backup codec in MVP)
+│   │   └── hydrate.ts                 # Hydration of CompactPuzzleRow -> Puzzle (no PC1 backup codec in MVP)
 │   ├── storage/                       # Local offline-first persistence + PostgreSQL delta sync
 │   │   ├── db.ts                      # IndexedDB wrapper (pchess_db: 4 stores) with graceful localStorage fallback
 │   │   ├── profile-store.ts           # Profile CRUD, lastSyncedAt watermark, delta queries, mistake queue, guest migration
 │   │   ├── shard-loader.ts            # Fetch with in-memory cache, request deduplication, and bucket prefetching
 │   │   └── sync-client.ts             # Debounced delta sync (updatedAt > lastSyncedAt) with /api/sync/{pull,push}
-│   ├── workers/
-│   │   ├── stockfish.worker.ts        # Dedicated UCI Web Worker for stockfish-lite-single
-│   │   └── stockfish-client.ts        # Async client with cancellation, debounce, and UCI info throttling
+│   ├── engine/                        # Stockfish 19 WASM Web Worker client & pure UCI parser
+│   │   ├── stockfish-client.ts        # Lazy UCI Web Worker client (/engine/stockfish-lite-single.js) with cancellation barrier
+│   │   └── uci-parser.ts              # Pure UCI info/bestmove parser & SAN line conversion
 │   ├── audio/
 │   │   └── sound-manager.ts           # Zero-asset Web Audio synthesizer + first-touch iOS/Android unlock
 │   ├── hooks/
-│   │   ├── useAuth.ts                 # Session lifecycle (Sign In / Register / Guest / Logout) + guest migration
-│   │   ├── useProfile.ts              # Active profile context, preferences (boardTheme, autoAdvance), sync status
-│   │   ├── usePuzzleSession.ts        # Integrates puzzle-machine + auto-advance + sound + Glicko + SRS + storage
-│   │   ├── useStockfish.ts            # Lazy hook for post-puzzle analysis (MultiPV=2)
+│   │   ├── useAuth.ts                 # Session lifecycle (Sign In / Register / Guest / Logout) + registration guest migration
+│   │   ├── useProfile.ts              # Active profile context, preferences (boardTheme, autoAdvance), due mistakes count
+│   │   ├── usePuzzleSession.ts        # Integrates puzzle-machine + sound + hint/retry/reveal + ply review
+│   │   ├── useStockfishAnalysis.ts    # Lazy hook for post-puzzle analysis (MultiPV=2)
 │   │   └── usePwaInstall.ts           # Captures beforeinstallprompt + iOS Safari standalone detection
 │   ├── components/
+│   │   ├── BrandLogo.tsx              # Canonical inline pchess brand mark
 │   │   ├── layout/
 │   │   │   ├── AppShell.tsx           # Sidebar rail (desktop) + BottomNav (mobile) + header + sync/mistakes chip
 │   │   │   └── BottomNav.tsx          # Thumb-zone bottom navigation + env(safe-area-inset-bottom)
@@ -143,28 +145,29 @@ chess-puzzles/
 │   │   │   └── AuthModal.tsx          # Sign In / Create Account (Nickname, Password/PIN, initialRating, rememberMe) / Guest
 │   │   ├── board/
 │   │   │   ├── PuzzleBoard.tsx        # react-chessboard v5 wrapper (drag + tap-to-move, arrows, touch-action: none)
-│   │   │   ├── EvalBar.tsx            # Evaluation bar (vertical on desktop / slim horizontal on mobile)
 │   │   │   └── PromotionModal.tsx     # Mobile-friendly promotion picker (D, T, B, C)
 │   │   ├── analysis/
-│   │   │   └── AnalysisDrawer.tsx     # Post-puzzle panel: MultiPV=2, move navigation, "Tentar novamente"
+│   │   │   ├── EvalBar.tsx            # Evaluation bar (vertical on desktop / slim horizontal on mobile)
+│   │   │   └── AnalysisPanel.tsx      # Post-puzzle panel: MultiPV=2, move navigation, "Tentar novamente"
 │   │   └── profile/
 │   │       └── ProfileModal.tsx       # Account/guest status, board theme picker (Clube/Nogueira/Ardósia), auto-advance, sound
 │   └── features/
-│       ├── ranked/RankedView.tsx      # Mode 1: Unlimited Ranked (Glicko-2, streak, delta, auto-advance)
+│       ├── shared/PuzzleWorkspace.tsx # Shared responsive board + action bar + analysis workspace across modes
+│       ├── ranked/RankedView.tsx      # Mode 1: Unlimited Ranked (Glicko-2, streak, delta, auto-advance, SRS enqueue)
 │       ├── rush/RushView.tsx          # Mode 2: Rush 3m / 5m / Survival (3 lives)
 │       ├── themes/ThemesView.tsx      # Mode 3: 73-theme PT-BR catalog + rating range + Mistake Review card
-│       ├── daily/DailyView.tsx        # Mode 4: Daily Puzzle + 30-day history + share
+│       ├── daily/DailyView.tsx        # Mode 4: Daily Puzzle (7-day selector strip over 730 puzzles; share card planned v1.1)
 │       └── review/ReviewView.tsx      # Mode 5: Mistake Review (Leitner Spaced Repetition)
 └── tests/
     ├── fixtures/sample-data/          # Deterministic micro-dataset (~500 puzzles) versioned for CI/tests
-    ├── unit/                          # Vitest: glicko2, puzzle-machine, selector, srs, rush-engine, codec, storage
-    ├── api/                           # Vitest: api/[...route].ts auth & sync integration tests on PGlite memory://
+    ├── unit/                          # Vitest: glicko2, puzzle-machine, selector, srs, rush-and-daily, profile-store, stockfish
+    ├── api/                           # Vitest: api/index.ts auth & sync integration tests on PGlite memory://
     └── e2e/                           # Playwright: critical flows on mobile (390×844) and desktop (1280×800)
 ```
 
 **Strict Dependency DAG:**
-`types/` ← `core/` ← `{storage/, workers/, audio/}` ← `hooks/` ← `{components/, features/}`.
-`api/` imports only Node built-ins (`node:crypto`, `node:fs`, `node:path`), `pg`, `@vercel/functions`, dev-only dynamic `@electric-sql/pglite`, and pure types from `src/types/`. No file in `src/core/` may import `react`, `window`, `document`, or `indexedDB`.
+`types/` ← `core/` ← `{storage/, engine/, audio/}` ← `hooks/` ← `{components/, features/}`.
+`api/` imports only Node built-ins (`node:crypto`, `node:fs`, `node:path`), `pg`, `@vercel/functions`, dev-only dynamic `@electric-sql/pglite`, and type-only imports from `src/types/`. No file in `src/core/` may import `react`, `window`, `document`, or `indexedDB`.
 
 ---
 
@@ -295,16 +298,16 @@ Shards are stored as plain `.json` in `public/data/`; the **Vercel Edge Network*
 
 | Artifact | File Count | Raw Size (JSON) | Transferred (Brotli CDN) |
 |---|---:|---:|---:|
-| `manifest.json` | 1 file | ~8 KB | **~2.5 KB** |
-| `daily.json` (730 puzzles) | 1 file | ~106 KB | **~32 KB** |
-| 1 typical bucket (`r_1200.json`, 8k puzzles) | 1 file | ~1.16 MB | **~340 KB** |
-| All buckets (`r_400`..`r_2800`, 150k puzzles) | 25 files | ~21.8 MB | **~6.3 MB** |
-| 1 full theme (`fork.json`, 3k puzzle cap) | 1 file | ~435 KB | **~125 KB** |
-| All themes (73 files, avg ~1.5k/theme) | 73 files | ~15.9 MB | **~4.6 MB** |
-| **Total static dataset (100 files)** | **100 files** | **~37.8 MB** | **~10.9 MB** |
-| **Initial mobile payload to start playing** | `manifest` + 1 bucket | ~1.17 MB | **~345 KB** |
+| `manifest.json` | 1 file | ~9.8 KB | **~2.1 KB** |
+| `daily.json` (730 puzzles) | 1 file | ~99.7 KB | **~34 KB** |
+| 1 typical bucket (`r_1200.json`, 8k puzzles) | 1 file | ~1.08 MB | **~374 KB** |
+| All buckets (`r_400`..`r_2800`, 150k puzzles) | 25 files | ~20.0 MB | **~6.9 MB** |
+| 1 full theme (`fork.json`, 3k puzzle cap) | 1 file | ~425 KB | **~147 KB** |
+| All themes (73 files) | 73 files | ~18.8 MB | **~6.5 MB** |
+| **Total static dataset (100 files)** | **100 files** | **~38.8 MB** | **~13.4 MB** |
+| **Initial mobile payload to start playing** | `manifest` + 1 bucket | ~1.09 MB | **~376 KB** |
 
-> The initial mobile load totals `~2.5 KB` (`manifest.json`) + `~340 KB` (1 typical bucket) = **~345 KB** (including HTTP headers). The ~37.8 MB static footprint fits comfortably within Vercel Hobby static deployment limits, and parsing a 1.16 MB JSON shard takes ~12 ms on mid-range smartphones.
+> Measured via `pnpm etl:verify` (Brotli q11): the initial mobile load totals `2.14 KB` (`manifest.json`) + `373.65 KB` (`r_1200.json`) = **375.8 KB** (~376 KB). The ~38.8 MB static footprint (~13.4 MB estimated Brotli) fits comfortably within Vercel Hobby static deployment limits, and parsing a ~1.1 MB JSON shard takes ~12 ms on mid-range smartphones.
 
 ### 2.5 Complete Taxonomy of All 73 Official Lichess Themes (`scripts/etl/themes-catalog.json`)
 
@@ -354,6 +357,7 @@ export interface Puzzle {
 
 // src/types/profile.ts
 export type BoardTheme = 'clube' | 'nogueira' | 'ardosia';
+export type InitialRatingOption = 800 | 1200 | 1600;
 
 export interface GlickoRating {
   rating: number;          // Default: 1200 (or initialRating 800 | 1200 | 1600) | Min clamp: 400
@@ -453,8 +457,6 @@ export interface PuzzleSessionState {
 }
 
 // src/types/auth.ts
-export type InitialRating = 800 | 1200 | 1600;
-
 export interface AuthUser {
   id: string;
   nickname: string;
@@ -472,26 +474,32 @@ export interface SeenDelta {
   updatedAt: number;
 }
 
+export interface GuestMigrationBundle {
+  profile: PlayerProfile;
+  seen: SeenDelta[];
+  mistakes: MistakeEntry[];
+}
+
 export interface SyncPushPayload {
-  profile: Omit<PlayerProfile, 'lastSyncedAt'>;
-  seen: SeenDelta[];       // Combined seen + mistakes capped at <= 500 items per push request
-  mistakes: Array<Omit<MistakeEntry, 'cachedRow'>>;
+  profile: PlayerProfile;
+  seen: SeenDelta[];       // Seen & mistakes batches capped at <= 500 items per push request
+  mistakes: MistakeEntry[];
   clientSyncAt: number;
 }
 
 export interface SyncPullResponse {
-  profile: Omit<PlayerProfile, 'lastSyncedAt'>;
+  profile: PlayerProfile;
   seen: SeenDelta[];
-  mistakes: Array<Omit<MistakeEntry, 'cachedRow'>>;
+  mistakes: MistakeEntry[];
   serverTime: number;
 }
 
 export interface RegisterRequest {
   nickname: string;               // 3..20 chars: ^[a-zA-Z0-9_]{3,20}$
   password: string;               // 4..128 chars
-  initialRating?: InitialRating;  // 800 | 1200 | 1600 (used for fresh accounts; guest rating wins on migration)
+  initialRating?: InitialRatingOption;  // 800 | 1200 | 1600 (used for fresh accounts; guest rating wins on migration)
   rememberMe?: boolean;           // true => 30-day persistent cookie | false => session cookie
-  guestData?: SyncPushPayload;    // Optional local guest snapshot for automatic migration
+  guestData?: GuestMigrationBundle;    // Optional local guest snapshot for automatic migration
 }
 
 export interface LoginRequest {
@@ -499,6 +507,16 @@ export interface LoginRequest {
   password: string;
   rememberMe?: boolean;           // true => 30-day persistent cookie | false => session cookie
 }
+
+export interface AuthResponse {
+  user: AuthUser;
+  profile: PlayerProfile;
+  seen?: SeenDelta[];
+  mistakes?: MistakeEntry[];
+  serverTime: number;
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 ```
 
 ### 3.2 Puzzle State Machine (`src/core/puzzle-machine.ts`)
@@ -536,7 +554,7 @@ export interface LoginRequest {
    - If **Case A** and more moves remain → increment `moveIndex` and transition to `opponent_reply`.
 5. **Wrong move handling:**
    - If neither Case A nor Case B holds:
-     - **Automatic SRS enqueue:** Every first-attempt mistake (in `ranked`, `rush`, `theme`, or `daily`) records the puzzle in `mistake_queue` via `recordMistake(puzzle)` (inside `review`, demotes the Leitner box back to `0`).
+     - **Automatic SRS enqueue:** In v1.0, first-attempt mistakes in **`ranked`** mode automatically record the puzzle in `mistake_queue` via `recordMistakeEntry(...)` (and mistakes made inside `review` demote the Leitner box back to `0`). Expanding automatic SRS enqueue to `rush`, `theme`, and `daily` modes is planned for v1.1.
      - **`rush` mode:** Immediately transitions to `failed`, deducts 1 life, logs `PuzzleAttempt`, and advances to the next puzzle (or ends the run if `lives === 0`).
      - **`ranked` / `theme` / `daily` / `review` modes:** On the **1st failure** (`!hadError`), records `failed` in `PuzzleAttempt` and applies the Glicko-2 loss (in `ranked` only). Transitions to `failed`, highlights the wrong square for ~500 ms, and shows bottom actions: **Tentar novamente** (reverts the move back to `player_turn` with `hadError = true`, no rating gain), **Ver solução**, **Analisar**, or **Próximo**.
 6. **Optional cancellable auto-advance (`usePuzzleSession.ts`):**
@@ -549,7 +567,7 @@ export interface LoginRequest {
 - **Glicko-2 (`src/core/glicko2.ts`):** Standard Mark Glickman implementation (`τ = 0.5`, scaling factor `173.7178`, `RD` clamped to `[45, 350]`, minimum rating `400`). Each puzzle acts as an opponent `(puzzle.rating, puzzle.rd)`. Score `s = 1` iff `solved && !hadError && hintLevel === 0`; otherwise `s = 0`. Applied only in `ranked` mode and at most once per puzzle.
 - **Spaced Repetition Mistake Review (`src/core/srs.ts`):**
   - 5-level Leitner algorithm (`box 0..4`), decoupled from Glicko-2 rating and bucket cursors:
-    - **New mistake (any mode):** inserts or resets entry to `box = 0`, `failCount += 1`, `successStreak = 0`, `mastered = false`, `nextReviewAt = now` (mistakes made inside `review` itself schedule `now + 10 min` so other errors appear first).
+    - **New mistake (`ranked` mode in v1.0; `rush`/`theme`/`daily` planned for v1.1):** inserts or resets entry to `box = 0`, `failCount += 1`, `successStreak = 0`, `mastered = false`, `nextReviewAt = now` (mistakes made inside `review` itself schedule `now + 10 min` so other errors appear first).
     - **Clean first-try solve (no hints) in `review`:** increments `successStreak += 1` and promotes box intervals:
       - `box 0 → 1`: `+1 day` (`86_400_000 ms`)
       - `box 1 → 2`: `+3 days`
@@ -564,9 +582,9 @@ export interface LoginRequest {
     `targetRating(k) = Math.min(2850, 500 + Math.round(k * 45 + Math.pow(k, 1.15) * 4))`
     *(Examples: `k=0 → 500`, `k=10 → 1006`, `k=20 → 1525`, `k=30 → 2050`, `k=40 → 2580`)*.
   - Silent background prefetch of `+100` and `+200` buckets via `shard-loader.ts` keeps transitions under 50 ms.
-- **Daily Puzzle (`src/core/daily.ts`):**
-  - Deterministic index: `dayIndex = daysBetween(manifest.daily.epochDate, localYYYYMMDD) % daily.rows.length`.
-  - Supports playing today's puzzle and revisiting the last 30 days (marking solved / failed / pending).
+- **Daily Puzzle (`src/core/daily.ts`, `src/features/daily/DailyView.tsx`):**
+  - Deterministic index: `dayIndex = daysBetween(manifest.daily.epochDate, localYYYYMMDD) % daily.rows.length` across **730 pre-curated daily puzzles**.
+  - Renders an interactive **7-day selector strip** (today + the prior 6 days, marking solved / failed / pending); a shareable result card is planned for v1.1.
 
 ---
 
@@ -580,31 +598,33 @@ The entry modal (`AuthModal.tsx`, matching `docs/mocks/mock-auth.html`) offers 3
 2. **Create Account (*Criar conta*):** `Nickname` + `Password / PIN` + starting skill level **`initialRating` (`800 | 1200 | 1600`)** + **`rememberMe`**. If a local **guest** profile already has progress in IndexedDB, `POST /api/auth/register` accepts its snapshot (`guestData`: profile + up to 500 `seen`/`mistakes` deltas; any larger remainder pushes automatically via `/api/sync/push`) for **seamless guest-to-account migration** preserving rating, streak, cursors, mistakes, and `seed`.
 3. **Continue as Guest (*Continuar como visitante*):** 1 tap; immediately creates a local IndexedDB profile (`isGuest: true`, random uint32 `seed`) with zero network calls. At any time, the player can open `ProfileModal` → *"Salvar progresso na nuvem / Criar conta"* to upgrade and migrate automatically.
 
-**Strict Auth Validation & Security Rules (`api/[...route].ts` + `api/_lib/auth.ts`):**
+**Strict Auth Validation & Security Rules (`api/index.ts`, `api/_lib/auth.ts`, `api/_lib/rate-limit.ts`):**
 
 | Control | Specification |
 |---|---|
 | **Nickname format** | `3–20` chars matching `^[a-zA-Z0-9_]{3,20}$`; stored with `nickname_norm = nickname.trim().toLowerCase()` (`UNIQUE`). |
 | **Password / PIN** | `4–128` chars; hashed as `scrypt$<hexSalt>$<hexKey>` using 16-byte random salt (`N=16384, r=8, p=1`) + `crypto.timingSafeEqual`. |
-| **Starting Rating** | `POST /api/auth/register` accepts `initialRating`: `800` (Iniciante), `1200` (Intermediário, default), or `1600` (Avançado). Ignored if migrating an existing guest profile with recorded attempts. |
-| **Session Cookies** | Opaque 32-byte `base64url` token; only `SHA-256(token)` is persisted in `sessions`. Cookie: `pchess_session=<token>; Path=/; HttpOnly; SameSite=Lax` (`+ Secure` in production HTTPS). When `rememberMe === true`: `Max-Age=2592000` (30-day sliding TTL). When `rememberMe === false`: **session cookie** (omits `Max-Age`/`Expires`; server-side expiry capped at 24h). |
-| **Rate Limiting** | Backed by the PostgreSQL `auth_attempts` table on `POST /api/auth/login` and `POST /api/auth/register` (sliding window per hashed client IP and per `nickname_norm`, e.g., max 10 failed attempts / 15 min). Exceeding the threshold returns `429 Too Many Requests` with `Retry-After`. |
-| **HTTP Hardening** | Every `/api/*` response sets `Cache-Control: no-store`. All `POST` endpoints enforce `Content-Type: application/json` (`415 Unsupported Media Type` otherwise) and validate `Origin` against the request `Host` (`403 Forbidden` on cross-origin mismatch; CSRF defense-in-depth alongside `SameSite=Lax`). |
-| **Sync Batch Cap** | `POST /api/sync/push` strictly enforces **`seen.length + mistakes.length <= 500`** items per request (rejecting oversized payloads with `400`/`413`). The client chunks larger offline backlogs into `<= 500`-item batches. |
+| **Starting Rating** | `POST /api/auth/register` accepts `initialRating`: `800` (Iniciante), `1200` (Intermediário, default), or `1600` (Avançado). Ignored if migrating an existing guest profile with recorded progress. |
+| **Session Cookies** | Opaque 32-byte `base64url` token; only `SHA-256(token)` is persisted in `sessions`. Cookie: `pchess_session=<token>; HttpOnly; Path=/; SameSite=Lax` (`+ Secure` in production HTTPS). When `rememberMe === true`: `Max-Age=2592000` (30-day TTL). When `rememberMe === false`: **session cookie** (omits `Max-Age`/`Expires`; server-side expiry capped at 24h). |
+| **Rate Limiting** | Backed by the PostgreSQL `auth_attempts` table (`api/_lib/rate-limit.ts`) on `POST /api/auth/login` and `POST /api/auth/register` (sliding window per hashed client IP and per hashed `nickname_norm`, max **8 failed attempts / 15 min**). Exceeding the threshold returns `429 Too Many Requests` with `Retry-After`. |
+| **HTTP Hardening** | Every `/api/*` response sets `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (with broader security headers—`CSP`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`—being standardized in Onda 1). All `POST` endpoints enforce `Content-Type: application/json` (`415 Unsupported Media Type` otherwise), a `512 KB` request body limit (`413`), and `Origin` vs. `Host` validation (`403 Forbidden` on cross-origin mismatch; CSRF defense-in-depth alongside `SameSite=Lax`). |
+| **Sync Batch Cap** | `POST /api/sync/push` enforces batch limits (`<= 500` items per batch, rejecting oversized payloads with `400`). The client chunks larger offline backlogs via `chunkSyncDeltas` into `<= 500`-item batches. |
 | **No Demo Backdoors** | Zero seeded demo users, bypass tokens, or hardcoded demo login buttons anywhere in production code or UI. |
 
-When signing in to an existing account on a device that also contains local guest progress, the UI prompts the user to **Merge local progress with the account** (safe default) or **Load cloud account only**.
+Guest-to-account migration happens automatically on **account registration** (`POST /api/auth/register` accepts the local `guestData` snapshot whenever the guest profile has recorded progress). **Signing in** (`POST /api/auth/login`) switches directly to the cloud account and pulls its remote snapshot without merging local guest progress.
 
-**Single Catch-All Vercel Function Router (`api/[...route].ts`):**
-- Uses standard Web **`Request` / `Response`** APIs (exporting `GET`, `POST`, and `handleApiRequest(req: Request): Promise<Response>`).
+**Single Catch-All Vercel Function Router (`api/index.ts`):**
+- Uses standard Web **`Request` / `Response`** APIs (exporting `GET`, `POST`, `OPTIONS`, and `handleApiRequest(req: Request): Promise<Response>`).
+- Routed in Vercel production via `vercel.json` rewrite `"/api/(.*)" -> "/api/index?__route=$1"`.
 - Routes:
+  - `GET /api/health`
   - `POST /api/auth/register`
   - `POST /api/auth/login`
   - `POST /api/auth/logout`
   - `GET /api/auth/me`
   - `GET /api/sync/pull?since=<ms>`
   - `POST /api/sync/push`
-- Mounted directly inside `vite.config.ts` as local dev server middleware (no `vercel dev` required) and invoked directly in Vitest (`tests/api/*`) with standard `new Request(...)` objects.
+- Mounted directly inside `vite.config.ts` as local dev/preview server middleware (no `vercel dev` required) and invoked directly in Vitest (`tests/api/api.test.ts`) with standard `new Request(...)` objects.
 
 ### 4.2 Offline-First Persistence: IndexedDB + Vercel Storage (Neon Postgres)
 
@@ -629,8 +649,8 @@ When signing in to an existing account on a device that also contains local gues
   - Excluded from Vercel Function bundles via `excludeFiles` in `vercel.json` so PGlite WASM is never shipped to production.
   - Runs real PostgreSQL in **`.local/pchess-pg`** during `pnpm dev` and **`memory://`** during `pnpm test` (Vitest).
 
-**PostgreSQL Schema (`api/_lib/schema.sql`):**
-Strict PostgreSQL typing rules: **`BIGINT`** (never `INTEGER`) for all epoch-ms timestamps and uint32 `seed`; **`DOUBLE PRECISION`** for Glicko-2 floats; **`BOOLEAN`** for flags; **`JSONB`** for structured maps/arrays; `$1..$N` parameterized queries; and `INSERT ... SELECT ... FROM UNNEST(...) ON CONFLICT DO UPDATE` batch upserts.
+**PostgreSQL Schema (`api/_lib/schema.ts`):**
+Runtime DDL statements (`SCHEMA_STATEMENTS`) are defined in `api/_lib/schema.ts` and executed idempotently on cold start via `ensureSchema()` in `api/_lib/db.ts`. Strict PostgreSQL typing rules: **`BIGINT`** (never `INTEGER`) for all epoch-ms timestamps and uint32 `seed`; **`DOUBLE PRECISION`** for Glicko-2 floats; **`BOOLEAN`** for flags; **`JSONB`** for structured maps/arrays; `$1..$N` parameterized queries; and `INSERT ... SELECT ... FROM UNNEST(...) ON CONFLICT DO UPDATE` batch upserts.
 
 ```sql
 CREATE TABLE IF NOT EXISTS users (
@@ -699,16 +719,14 @@ CREATE INDEX IF NOT EXISTS idx_mistakes_due ON mistake_queue(user_id, mastered, 
 CREATE INDEX IF NOT EXISTS idx_mistakes_updated ON mistake_queue(user_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS auth_attempts (
-  id BIGSERIAL PRIMARY KEY,
-  action TEXT NOT NULL CHECK (action IN ('login', 'register')),
-  key_hash TEXT NOT NULL,                       -- sha256(ip) or sha256('nick:' + nickname_norm)
-  success BOOLEAN NOT NULL DEFAULT FALSE,
-  attempted_at BIGINT NOT NULL
+  key TEXT PRIMARY KEY,                         -- ip:<sha256_prefix> or nick:<sha256_prefix>
+  attempts INTEGER NOT NULL,
+  window_start BIGINT NOT NULL,
+  locked_until BIGINT NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_auth_attempts_window ON auth_attempts(action, key_hash, attempted_at);
 ```
 
-**Batch Upserts via `UNNEST` (`api/_lib/merge.ts` / `api/[...route].ts`):**
+**Batch Upserts via `UNNEST` (`api/_lib/merge.ts` / `api/index.ts`):**
 To keep `POST /api/sync/push` fast and minimize Neon compute usage, `seen_puzzles` and `mistake_queue` deltas are upserted in single statements using PostgreSQL `UNNEST` arrays (`$1..$N`):
 
 ```sql
@@ -762,7 +780,7 @@ ON CONFLICT (user_id, puzzle_id) DO UPDATE SET
   1. Every local mutation stamps `updatedAt = Date.now()` in IndexedDB.
   2. **Push trigger (Neon CU-hour friendly):** schedules a **15–30s debounce** (default `20,000 ms`) after activity, flushes early once **~5 puzzles** have been completed since the last push, and flushes immediately on **`pagehide`** / `visibilitychange` (`hidden`, using `fetch(..., { keepalive: true })`) and **`online`** reconnection.
   3. On push, reads local `seen_puzzles` and `mistake_queue` rows where **`updatedAt > profile.lastSyncedAt`** using the IndexedDB `by_profile_updated` indexes, chunks into `<= 500`-item batches, posts to `POST /api/sync/push`, applies the merged server response locally, and advances `profile.lastSyncedAt = response.serverTime`.
-  4. **Pull trigger:** calls `GET /api/sync/pull?since=<lastSyncedAt>` on app boot, login, and throttled tab focus (e.g., only when stale > 60s), allowing Neon Postgres to scale cleanly to zero after 5 minutes of inactivity.
+  4. **Pull trigger & monotonic `server_updated_at` watermark:** calls `GET /api/sync/pull?since=<lastSyncedAt>` on app boot, login, and throttled tab focus (when stale > 60s), allowing Neon Postgres to scale cleanly to zero after 5 minutes of inactivity. Onda 1 standardizes incremental pull filtering on server-assigned `server_updated_at` timestamps so client clock skew cannot cause another device to miss synced deltas.
 - **Deterministic Conflict Resolution (`api/_lib/merge.ts` — Mobile ↔ Desktop):**
   - `bucketCursors` / `themeCursors`: `Math.max(local, remote)` per key (cursors never regress).
   - `rushRecords` / `bestStreak` / `totalSolved` / `totalAttempted`: `Math.max(local, remote)` (with counter reconciliation).
@@ -810,7 +828,7 @@ Designed first for one-handed mobile play (`360×740` up to `430×932`), ensurin
   5. **Bottom Nav (`56px + env(safe-area-inset-bottom)`):** 4 fixed thumb-zone tabs (**Ranqueado**, **Rush**, **Temas**, **Diário**; **Revisar erros** opens in 1 tap from the header chip or the featured card atop **Temas**).
 - **Tablet (`768px–1023px`) & Desktop (`>= 1024px`):**
   - Bottom Nav transitions to a left **Sidebar Rail** (`72px` tablet / `220px` desktop) with a direct badged link to **Revisar erros**.
-  - 2-column workspace: `[16px vertical EvalBar (in analysis) + Board min(78dvh, 640px)]` on the left + **`340px` side panel** on the right with status, controls, quick auto-advance toggle, stats, and docked `AnalysisDrawer`.
+  - 2-column workspace: `[16px vertical EvalBar (in analysis) + Board min(78dvh, 640px)]` on the left + **`340px` side panel** on the right with status, controls, quick auto-advance toggle, stats, and docked `AnalysisPanel`.
 
 ### 5.2 Touch Gestures & Board Interaction (`PuzzleBoard.tsx`)
 
@@ -840,13 +858,13 @@ Designed first for one-handed mobile play (`360×740` up to `430×932`), ensurin
 - **Install UX (`usePwaInstall`):** captures `beforeinstallprompt` on Android/Chrome; on non-standalone iOS Safari, displays a compact 1-line tip (*"Compartilhar → Adicionar à Tela de Início"*).
 
 **`vercel.json` Routing, Caching & Bundle Rules:**
-- **Function bundling (`functions`):** `api/[...route].ts` sets `excludeFiles` to exclude `@electric-sql/pglite` (and static `public/data/**`, `public/engine/**`) so PGlite WASM is never bundled into the Vercel Function.
-- **SPA Rewrite:** Rewrites client routes to `/index.html` while **explicitly excluding `/api/*`, `/data/*`, `/engine/*`, and requests with file extensions** (e.g., `"/((?!api/|data/|engine/|.*\\..*).*)"` → `"/index.html"`), preventing missing data/engine assets from silently returning HTML.
-- **HTTP `Cache-Control` Headers:**
+- **Function bundling (`functions`):** `api/index.ts` sets `excludeFiles: "node_modules/@electric-sql/pglite/**"` (`memory: 512`, `maxDuration: 15`) so PGlite WASM is never bundled into the Vercel Function.
+- **API & SPA Rewrites:** Routes `/api/(.*)` to `/api/index?__route=$1`, and rewrites client SPA routes to `/index.html` while **explicitly excluding `/api/*`, `/data/*`, `/engine/*`, `/icons/*`, `/assets/*`, Service Worker files, and requests with file extensions**, preventing missing data/engine assets from silently returning HTML.
+- **HTTP `Cache-Control` & Security Headers:**
   - `/data/manifest.json` and `/data/daily.json`: `public, max-age=300, stale-while-revalidate=86400` (**never `immutable`** — allows dataset refreshes and daily calendar updates without stale lock-in).
   - `/data/buckets/:path*` and `/data/themes/:path*`: `public, max-age=86400, stale-while-revalidate=604800` (or `immutable` when requested with `?v=<manifest.version>`).
   - `/engine/:path*`: `public, max-age=31536000, immutable`.
-  - `/api/:path*`: `no-store` (also enforced in `api/[...route].ts`).
+  - `/api/:path*`: `no-store` (also enforced alongside `X-Content-Type-Options: nosniff` in `api/index.ts`, with standard app-wide security headers being added in `vercel.json` in Onda 1).
 
 **Service Worker Caching Policies (Workbox via `vite-plugin-pwa`):**
 - `workbox.globIgnores: ['data/**', 'engine/**']` (prevents precaching ~38 MB of puzzle shards or Stockfish WASM during SW install).
@@ -870,16 +888,16 @@ With visual prototypes approved (`brand/brand-preview.html`, `docs/mocks/mock-pr
 
 | Track | Exclusive File Scope | Definition of Done (DoD) |
 |---|---|---|
-| **W0: Scaffold, PWA, Vercel & Contracts** | `package.json`, `tsconfig.json`, `vite.config.ts`, `vercel.json`, `.env.example`, `.gitignore`, `index.html`, `public/manifest.webmanifest`, `public/icons/*`, `scripts/copy-stockfish.mjs`, `src/styles/*`, `src/types/*`, `tests/fixtures/sample-data/*`, moving prototypes to `docs/mocks/*` | `pnpm build` and `tsc --noEmit` pass; `src/styles/tokens.css` mirrors `brand/brand-preview.html` including the 3 board themes (`clube`, `nogueira`, `ardosia`); `src/types/*` frozen (`InitialRating`, `BoardTheme`, `MistakeEntry`, `lastSyncedAt`, `autoAdvance`, `auth.ts`, no `BackupPayload`); `vercel.json` configures `excludeFiles` for PGlite, non-immutable `max-age=300, stale-while-revalidate=86400` on `manifest.json`/`daily.json`, and SPA rewrites excluding `/api/*`, `/data/*`, `/engine/*`, and static files; `vite.config.ts` mounts `api/[...route].ts` in dev and sets Workbox `globIgnores: ['data/**', 'engine/**']`, `/api/*` `NetworkOnly`, and shard LRU `maxEntries: 20`; `stockfish-lite-single` copied to `public/engine/`. |
+| **W0: Scaffold, PWA, Vercel & Contracts** | `package.json`, `tsconfig.json`, `vite.config.ts`, `vercel.json`, `.env.example`, `.gitignore`, `index.html`, `public/manifest.webmanifest`, `public/icons/*`, `scripts/copy-stockfish.mjs`, `src/styles/*`, `src/types/*`, `tests/fixtures/sample-data/*`, moving prototypes to `docs/mocks/*` | `pnpm build` and `tsc --noEmit` pass; `src/styles/tokens.css` mirrors `brand/brand-preview.html` including the 3 board themes (`clube`, `nogueira`, `ardosia`); `src/types/*` frozen (`InitialRatingOption`, `BoardTheme`, `MistakeEntry`, `lastSyncedAt`, `autoAdvance`, `auth.ts`, no `BackupPayload`); `vercel.json` configures `excludeFiles` for PGlite, non-immutable `max-age=300, stale-while-revalidate=86400` on `manifest.json`/`daily.json`, `/api/(.*)` rewrite to `/api/index?__route=$1`, and SPA rewrites excluding `/api/*`, `/data/*`, `/engine/*`, and static files; `vite.config.ts` mounts `api/index.ts` in dev and sets Workbox `globIgnores: ['data/**', 'engine/**']`, `/api/*` `NetworkOnly`, and shard LRU `maxEntries: 20`; `stockfish-lite-single` copied to `public/engine/`. |
 
 ### Wave 1 — 5 Fully Parallel Workers (100% disjoint file ownership)
 
 | Track | Exclusive File Scope | Definition of Done (DoD) |
 |---|---|---|
-| **W1: Lichess CC0 ETL & Dataset** | `scripts/etl/*`, generated `public/data/*` | `build-dataset.mjs` streams `lichess_db_puzzle.csv.zst` via Node 24 native Zstd (and supports `--sample`); builds ~150k puzzles, 25 buckets, all **73 official themes** (with PT-BR labels), and `daily.json`; `verify-dataset.mjs` asserts 0 duplicates, exactly 73 slugs, theme floors, and ~345 KB initial mobile payload. |
-| **W2: Backend Auth & Sync (Vercel Postgres / PGlite)** | `api/[...route].ts`, `api/_lib/*`, `tests/api/*` | Single catch-all Web `Request`/`Response` router handling `/api/auth/{register,login,logout,me}` and `/api/sync/{pull,push}`; `pg` + `attachDatabasePool` for `POSTGRES_URL`/`DATABASE_URL` and lazy dynamic `@electric-sql/pglite` when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` dev, `memory://` Vitest); PostgreSQL DDL (`BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `JSONB`, `auth_attempts`), `$1..$N` queries, and `UNNEST` batch upserts; Nickname `^[a-zA-Z0-9_]{3,20}$`, Password `4–128` chars (`scrypt` + `timingSafeEqual`), `initialRating` (`800 \| 1200 \| 1600`), `rememberMe` (`30d` vs session cookie), rate limiting, `Cache-Control: no-store`, `Content-Type: application/json`, `Origin`/`Host` validation, `<= 500` push cap, zero demo accounts; `tests/api/*` green in Vitest. |
-| **W3: Core Engine, Glicko-2, SRS & Storage** | `src/core/*`, `src/storage/*`, `src/audio/*`, `tests/unit/*` | State machine with official Lichess **mate-in-1** exception; Glicko-2, `srs.ts` (Leitner 0..4), Rush engine, Daily, bijective anti-repetition selector, `CompactPuzzleRow` hydration (no `PC1-...` codec); 4-store IndexedDB (`profiles`, `seen_puzzles`, `mistake_queue`, `attempts` — no `sync_queue`) + single `sync-client.ts` pushing `updatedAt > lastSyncedAt` deltas (`<= 500`/batch) with 15–30s debounce / ~5 puzzles / `pagehide` / `online`; Web Audio first-touch unlock; 100% green in Vitest. |
-| **W4: Stockfish WASM & Post-Puzzle Analysis** | `src/workers/*`, `src/hooks/useStockfish.ts`, `src/components/board/EvalBar.tsx`, `src/components/analysis/AnalysisDrawer.tsx` | Worker lazy-loads `/engine/stockfish-lite-single.js` (`MultiPV=2`, depth 16 / `movetime 1500ms`), cancels stale searches on rapid move stepping, normalizes `cp`/`mate` scores to White's perspective in `EvalBar`, and exposes arrows for the top 2 lines. |
+| **W1: Lichess CC0 ETL & Dataset** | `scripts/etl/*`, generated `public/data/*` | `build-dataset.mjs` streams `lichess_db_puzzle.csv.zst` via Node 24 native Zstd (and supports `--sample`); builds ~150k puzzles, 25 buckets, all **73 official themes** (with PT-BR labels), and `daily.json`; `verify-dataset.mjs` asserts 0 duplicates, exactly 73 slugs, theme floors, and ~376 KB initial mobile payload. |
+| **W2: Backend Auth & Sync (Vercel Postgres / PGlite)** | `api/index.ts`, `api/_lib/*`, `tests/api/*` | Single catch-all Web `Request`/`Response` router handling `/api/health`, `/api/auth/{register,login,logout,me}`, and `/api/sync/{pull,push}`; `pg` + `attachDatabasePool` for `POSTGRES_URL`/`DATABASE_URL` and lazy dynamic `@electric-sql/pglite` when `!process.env.VERCEL && !DATABASE_URL && !POSTGRES_URL` (`.local/pchess-pg` dev, `memory://` Vitest); PostgreSQL DDL (`api/_lib/schema.ts`: `BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `JSONB`, `auth_attempts`), `$1..$N` queries, and `UNNEST` batch upserts; Nickname `^[a-zA-Z0-9_]{3,20}$`, Password `4–128` chars (`scrypt` + `timingSafeEqual`), `initialRating` (`800 \| 1200 \| 1600`), `rememberMe` (`30d` vs session cookie), rate limiting (`api/_lib/rate-limit.ts`), `Cache-Control: no-store`, `Content-Type: application/json`, `Origin`/`Host` validation, `<= 500` push cap, zero demo accounts; `tests/api/*` green in Vitest. |
+| **W3: Core Engine, Glicko-2, SRS & Storage** | `src/core/*`, `src/storage/*`, `src/audio/*`, `tests/unit/*` | State machine with official Lichess **mate-in-1** exception; Glicko-2, `srs.ts` (Leitner 0..4), Rush engine, Daily, bijective anti-repetition selector, `CompactPuzzleRow` hydration (`hydrate.ts`, no `PC1-...` codec); 4-store IndexedDB (`profiles`, `seen_puzzles`, `mistake_queue`, `attempts` — no `sync_queue`) + single `sync-client.ts` pushing `updatedAt > lastSyncedAt` deltas (`<= 500`/batch) with 20s debounce / 5 puzzles / `visibilitychange` / `pagehide` / `online`; Web Audio first-touch unlock; 100% green in Vitest. |
+| **W4: Stockfish WASM & Post-Puzzle Analysis** | `src/engine/*`, `src/hooks/useStockfishAnalysis.ts`, `src/components/analysis/{EvalBar,AnalysisPanel}.tsx` | Client lazy-loads `/engine/stockfish-lite-single.js` (`MultiPV=2`, depth 14 / `movetime 1500ms`), cancels stale searches on rapid move stepping via `stop` + `isready` barrier, normalizes `cp`/`mate` scores to White's perspective in `EvalBar`, and exposes arrows for the top 2 lines. |
 | **W5: Mobile-First UI, Auth, Board & Modes** | `src/main.tsx`, `src/App.tsx`, `src/hooks/{useAuth,useProfile,usePuzzleSession,usePwaInstall}.ts`, `src/components/{layout,auth,board/PuzzleBoard,board/PromotionModal,profile/ProfileModal}/*`, `src/features/*` | Faithful `pt-BR` UI matching `brand/brand-preview.html`, `docs/mocks/mock-preview.html`, and `docs/mocks/mock-auth.html`; `AuthModal` (Sign In / Create Account with `initialRating` & `rememberMe` / Guest + migration; **zero demo buttons**); no `TransferModal`; `PuzzleBoard` (`react-chessboard` v5 `options`, drag + tap-to-move, `touch-action: none`, `clube`/`nogueira`/`ardosia` themes); all 4 main tabs + `ReviewView` (*Revisar meus erros*) + cancellable auto-advance toggle. |
 
 ### Wave 2 — Integration, E2E QA & Mobile/PWA Audit (1 Worker)

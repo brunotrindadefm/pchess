@@ -29,7 +29,7 @@
 - **Puzzle Rush (`3 min` / `5 min` / `Survival`):** Escalating tactical difficulty curve with 3 lives and silent adjacent-bucket prefetching for sub-50 ms puzzle transitions.
 - **73 Official Lichess Tactical Themes:** Complete taxonomy of all 73 official Lichess themes grouped into 7 `pt-BR` categories, paired with binary-searched rating range filters.
 - **Daily Puzzle:** Unified daily tactical challenge (730 pre-curated daily puzzles) with a 7-day interactive history strip and completion tracking.
-- **Spaced Repetition Mistake Review (Leitner SRS):** Automatically queues missed puzzles from any mode into a 5-box Leitner schedule synced across devices so you can drill your recurring blind spots.
+- **Spaced Repetition Mistake Review (Leitner SRS):** Automatically queues missed puzzles from **Ranked** mode into a 5-box Leitner spaced-repetition review queue synced across devices so you can drill your recurring blind spots (Rush, Themes, and Daily integration planned for v1.1).
 - **In-Browser Stockfish 19 WASM Analysis:** Lazy-loaded single-threaded `stockfish-lite-single` Web Worker (`MultiPV=2`) for post-puzzle exploration—no `SharedArrayBuffer` or COOP/COEP headers required.
 - **Simple Auth + Offline-First Mobile &harr; Desktop Sync:** Play immediately in 1-tap **Guest Mode** or create an account in 10 seconds with just a **Nickname + Password/PIN** (no email required) and automatic guest progress migration. Writes land in IndexedDB first and sync incrementally to PostgreSQL.
 - **Installable Mobile-First PWA:** Zero-scroll `100dvh` one-handed layout, hybrid drag + tap-to-move, 3 canonical board themes (`clube`, `nogueira`, `ardosia`), synthesized zero-asset Web Audio, and Workbox offline caching.
@@ -44,10 +44,10 @@
 | **Chess Rules & Board** | `chess.js` (`^1.4`), `react-chessboard` (`^5`) | Official move/checkmate validation (including Lichess mate-in-1 alternative acceptance) and touch-ready board UI. |
 | **Post-Puzzle Engine** | `stockfish` (`^19`, `lite-single` WASM) in a Web Worker | ~1.8 MB raw WASM, lazy-loaded only on *Analisar*, zero `SharedArrayBuffer` requirement. |
 | **Puzzle Dataset ($0)** | 150,000 curated Lichess CC0 static JSON shards | Served via Vercel Edge Network with automatic Brotli compression (~376 KB initial mobile payload). |
-| **Backend API ($0)** | Single catch-all Vercel Function (`api/index.ts`) | Standard Web `Request`/`Response` router (via `/api/(.*)` rewrite) for `/api/auth/*` and `/api/sync/*`; mounted directly as Vite dev middleware and tested directly in Vitest. |
-| **Database & Sync** | IndexedDB + **Vercel Storage (Neon Postgres)** | Production uses standard `pg` + `@vercel/functions` (`attachDatabasePool`); local dev & tests auto-fallback to embedded `@electric-sql/pglite`. |
+| **Backend API ($0)** | Single catch-all Vercel Function (`api/index.ts`) | Standard Web `Request`/`Response` router (via `/api/(.*)` &rarr; `/api/index?__route=$1` rewrite) for `/api/health`, `/api/auth/*`, and `/api/sync/*`; mounted directly as Vite dev middleware and tested directly in Vitest. |
+| **Database & Sync** | IndexedDB + **Vercel Storage (Neon Postgres)** | Production uses standard `pg` + `@vercel/functions` (`attachDatabasePool`) with lazy cold-start schema initialization from `api/_lib/schema.ts`; local dev & tests auto-fallback to embedded `@electric-sql/pglite`. |
 | **PWA & Offline** | `vite-plugin-pwa` (Workbox) | Installable on Android/iOS, precached app shell, LRU shard cache (`maxEntries: 20`), and `NetworkOnly` for `/api/*`. |
-| **Testing & CI** | Vitest 5 + Playwright + GitHub Actions | 56 deterministic unit & PGlite API tests + 16 Mobile (`390×844`) & Desktop (`1280×800`) E2E tests running in CI on every push/PR. |
+| **Testing & CI** | Vitest 5 + Playwright + GitHub Actions | 56 deterministic unit & PGlite API tests + 16 Mobile (`390×844`) & Desktop (`1280×800`) E2E tests plus `pnpm audit --prod --audit-level=high`, running on every push/PR with all GitHub Actions pinned to immutable commit SHAs. |
 
 ---
 
@@ -219,8 +219,8 @@ This produces **100 static JSON files** (~38.8 MB raw / ~13.4 MB Brotli):
    - Choose region **`aws-us-east-1`** to co-locate with Vercel's default `iad1` Function region for minimal latency.
    - Connect the store to your project—Vercel automatically injects pooled PgBouncer environment variables (`POSTGRES_URL` and `DATABASE_URL`).
 3. **Deploy:**
-   - `vercel.json` automatically configures SPA rewrites (excluding `/api/*`, `/data/*`, `/engine/*`, and static files), HTTP cache headers (`max-age=300, stale-while-revalidate=86400` for `manifest.json` and `daily.json`; `no-store` for `/api/*`), and `excludeFiles` to keep `@electric-sql/pglite` out of the Serverless Function bundle.
-   - Database tables (`users`, `sessions`, `profiles`, `seen_puzzles`, `mistake_queue`, `auth_attempts`) are created idempotently from `api/_lib/schema.sql`.
+   - `vercel.json` automatically configures API & SPA rewrites (`/api/(.*)` &rarr; `/api/index?__route=$1`, excluding `/api/*`, `/data/*`, `/engine/*`, and static files), HTTP cache headers (`max-age=300, stale-while-revalidate=86400` for `manifest.json` and `daily.json`; `no-store` for `/api/*`), and `excludeFiles` to keep `@electric-sql/pglite` out of the Serverless Function bundle.
+   - Database tables (`users`, `sessions`, `profiles`, `seen_puzzles`, `mistake_queue`, `auth_attempts`) are initialized idempotently on cold start from runtime schema statements in `api/_lib/schema.ts`.
 
 ### Migrating to Self-Hosted PostgreSQL Later
 

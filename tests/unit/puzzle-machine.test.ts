@@ -81,14 +81,18 @@ describe('puzzle-machine', () => {
     expect(ready.historyFens).toHaveLength(2);
 
     // Alternative checkmate in 1: a1a8# instead of mainline b1b8#
-    const altResult = applyPlayerMove(ready, 'a1', 'a8', undefined, 'ranked');
+    const altResult = applyPlayerMove(ready, 'a1', 'a8');
     expect(altResult.outcome).toBe('solved');
     expect(altResult.state.phase).toBe('solved');
     expect(altResult.state.hadError).toBe(false);
     expect(altResult.state.lastMove).toEqual({ from: 'a1', to: 'a8' });
 
+    // Review position preserves the played alternative checkmate highlight instead of mainline b1b8.
+    const altReviewAtEnd = enterReviewPosition(enterReviewPosition(altResult.state, 1), 2);
+    expect(altReviewAtEnd.lastMove).toEqual({ from: 'a1', to: 'a8' });
+
     // Mainline mate in 1 also solves cleanly.
-    const mainResult = applyPlayerMove(ready, 'b1', 'b8', undefined, 'ranked');
+    const mainResult = applyPlayerMove(ready, 'b1', 'b8');
     expect(mainResult.outcome).toBe('solved');
     expect(mainResult.state.phase).toBe('solved');
   });
@@ -98,7 +102,7 @@ describe('puzzle-machine', () => {
     let state = applyOpponentSetup(createInitialSession(puzzle, 100));
     expect(state.phase).toBe('player_turn');
 
-    const step1 = applyPlayerMove(state, 'b3', 'b8', undefined, 'ranked');
+    const step1 = applyPlayerMove(state, 'b3', 'b8');
     expect(step1.outcome).toBe('correct_continue');
     expect(step1.state.phase).toBe('opponent_reply');
     expect(step1.state.moveIndex).toBe(2);
@@ -108,7 +112,7 @@ describe('puzzle-machine', () => {
     expect(state.moveIndex).toBe(3);
     expect(state.lastMove).toEqual({ from: 'd7', to: 'b8' });
 
-    const step2 = applyPlayerMove(state, 'd1', 'd8', undefined, 'ranked');
+    const step2 = applyPlayerMove(state, 'd1', 'd8');
     expect(step2.outcome).toBe('solved');
     expect(step2.state.phase).toBe('solved');
     expect(step2.state.historyFens).toHaveLength(5);
@@ -139,7 +143,7 @@ describe('puzzle-machine', () => {
     const ready = applyOpponentSetup(createInitialSession(puzzle));
     const fenBefore = ready.fen;
 
-    const wrong = applyPlayerMove(ready, 'b1', 'b2', undefined, 'ranked');
+    const wrong = applyPlayerMove(ready, 'b1', 'b2');
     expect(wrong.outcome).toBe('wrong');
     expect(wrong.state.phase).toBe('failed');
     expect(wrong.state.hadError).toBe(true);

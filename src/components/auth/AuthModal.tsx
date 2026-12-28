@@ -7,6 +7,7 @@ import {
   type InitialRatingOption,
 } from '@/types';
 import { formatAuthErrorPt } from '@/hooks/useAuth';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { BrandLogo } from '../BrandLogo';
 
 export interface AuthModalProps {
@@ -45,6 +46,7 @@ export function AuthModal({
   const [initialRating, setInitialRating] = useState<InitialRatingOption>(1200);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useDialogA11y(onClose);
 
   const trimmedNickname = nickname.trim();
   const isNicknameValid = NICKNAME_PATTERN.test(trimmedNickname);
@@ -90,7 +92,9 @@ export function AuthModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-[20px] border border-[var(--border-strong)] bg-surface p-5 shadow-2xl sm:rounded-[var(--radius-lg)]"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-t-[20px] border border-[var(--border-strong)] bg-surface p-5 shadow-2xl focus:outline-none sm:rounded-[var(--radius-lg)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

@@ -6,7 +6,7 @@ import type {
 } from '@/types';
 
 const DB_NAME = 'pchess_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROFILES = 'profiles';
 const STORE_SEEN = 'seen_puzzles';
 const STORE_MISTAKES = 'mistake_queue';
@@ -164,15 +164,15 @@ function openDatabase(): Promise<IDBDatabase | null> {
           });
           mistakeStore.createIndex('by_profile', 'profileId', { unique: false });
           mistakeStore.createIndex(
-            'by_profile_due',
-            ['profileId', 'mastered', 'nextReviewAt'],
-            { unique: false },
-          );
-          mistakeStore.createIndex(
             'by_profile_updated',
             ['profileId', 'updatedAt'],
             { unique: false },
           );
+        } else if (req.transaction) {
+          const mistakeStore = req.transaction.objectStore(STORE_MISTAKES);
+          if (mistakeStore.indexNames.contains('by_profile_due')) {
+            mistakeStore.deleteIndex('by_profile_due');
+          }
         }
 
         if (!db.objectStoreNames.contains(STORE_ATTEMPTS)) {
@@ -256,18 +256,6 @@ export async function putProfileRecord(profile: PlayerProfile): Promise<void> {
   }
   const tx = db.transaction(STORE_PROFILES, 'readwrite');
   tx.objectStore(STORE_PROFILES).put(profile);
-  await idbTransactionDone(tx);
-}
-
-export async function deleteProfileRecord(id: string): Promise<void> {
-  const db = await openDatabase();
-  if (!db) {
-    fallback.profiles.delete(id);
-    persistFallbackKey(FALLBACK_PROFILES_KEY, Array.from(fallback.profiles.values()));
-    return;
-  }
-  const tx = db.transaction(STORE_PROFILES, 'readwrite');
-  tx.objectStore(STORE_PROFILES).delete(id);
   await idbTransactionDone(tx);
 }
 
@@ -399,6 +387,24 @@ export async function putMistakeRecordsBulk(
     store.put(stored);
   }
   await idbTransactionDone(tx);
+}
+
+export async function getMistakeRecord(
+  profileId: string,
+  puzzleId: string,
+): Promise<MistakeEntry | null> {
+  const db = await openDatabase();
+  if (!db) {
+    const record = fallback.mistakes.get(compositeKey(profileId, puzzleId));
+    return record ? stripProfileId(record) : null;
+  }
+  const tx = db.transaction(STORE_MISTAKES, 'readonly');
+  const result = await idbRequestToPromise(
+    tx.objectStore(STORE_MISTAKES).get([profileId, puzzleId]) as IDBRequest<
+      StoredMistakeRecord | undefined
+    >,
+  );
+  return result ? stripProfileId(result) : null;
 }
 
 export async function listMistakeRecords(profileId: string): Promise<MistakeEntry[]> {

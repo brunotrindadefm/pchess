@@ -1,32 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
-import { getLegalTargets } from '@/core';
+import { BOARD_PALETTES, getLegalTargets } from '@/core';
 import type { BoardTheme } from '@/types';
-
-const BOARD_PALETTES: Record<
-  BoardTheme,
-  { light: string; dark: string; hlLight: string; hlDark: string }
-> = {
-  clube: {
-    light: '#ebecd0',
-    dark: '#739552',
-    hlLight: '#f5f682',
-    hlDark: '#baca44',
-  },
-  nogueira: {
-    light: '#ecd8b8',
-    dark: '#a97a54',
-    hlLight: '#f3d26b',
-    hlDark: '#c9993a',
-  },
-  ardosia: {
-    light: '#dee3e6',
-    dark: '#7e96a3',
-    hlLight: '#b9d98b',
-    hlDark: '#7ea862',
-  },
-};
 
 function isLightSquare(sq: string): boolean {
   const file = sq.charCodeAt(0) - 97;
@@ -74,18 +50,17 @@ export function PuzzleBoard({
   onMoveAttempt,
   sizeClassName = '',
 }: PuzzleBoardProps) {
-  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
-  const [legalTargets, setLegalTargets] = useState<string[]>([]);
+  const [selection, setSelection] = useState<{ fen: string; square: string } | null>(null);
 
   const playerColor: 'w' | 'b' = orientation === 'white' ? 'w' : 'b';
   const palette = BOARD_PALETTES[boardTheme] ?? BOARD_PALETTES.clube;
   const parsedPosition = useMemo(() => parseChessSafe(fen), [fen]);
 
-  // Reset selection whenever position or interactivity changes.
-  useEffect(() => {
-    setSelectedSquare(null);
-    setLegalTargets([]);
-  }, [fen, interactive]);
+  const selectedSquare = interactive && selection?.fen === fen ? selection.square : null;
+  const legalTargets = useMemo(
+    () => (selectedSquare ? getLegalTargets(fen, selectedSquare) : []),
+    [fen, selectedSquare],
+  );
 
   const squareStyles = useMemo<Record<string, CSSProperties>>(() => {
     const styles: Record<string, CSSProperties> = {};
@@ -160,8 +135,7 @@ export function PuzzleBoard({
       if (!interactive || !targetSquare || sourceSquare === targetSquare) {
         return false;
       }
-      setSelectedSquare(null);
-      setLegalTargets([]);
+      setSelection(null);
       return onMoveAttempt(sourceSquare, targetSquare);
     },
     [interactive, onMoveAttempt],
@@ -174,28 +148,24 @@ export function PuzzleBoard({
       }
 
       if (selectedSquare === square) {
-        setSelectedSquare(null);
-        setLegalTargets([]);
+        setSelection(null);
         return;
       }
 
       if (selectedSquare && legalTargets.includes(square)) {
         const from = selectedSquare;
-        setSelectedSquare(null);
-        setLegalTargets([]);
+        setSelection(null);
         onMoveAttempt(from, square);
         return;
       }
 
       const clickedPiece = parsedPosition?.get(square as Square);
       if (clickedPiece && clickedPiece.color === playerColor) {
-        setSelectedSquare(square);
-        setLegalTargets(getLegalTargets(fen, square));
+        setSelection({ fen, square });
         return;
       }
 
-      setSelectedSquare(null);
-      setLegalTargets([]);
+      setSelection(null);
     },
     [fen, interactive, legalTargets, onMoveAttempt, parsedPosition, playerColor, selectedSquare],
   );

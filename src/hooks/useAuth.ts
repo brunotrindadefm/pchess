@@ -5,12 +5,16 @@ import {
   authLogout,
   authMe,
   authRegister,
+  chunkSyncDeltas,
   createGuestProfile,
   createSyncScheduler,
   exportGuestMigrationBundle,
+  getDeltasSince,
   saveProfile,
+  SYNC_MAX_ITEMS_PER_PUSH,
   SyncApiError,
   syncPull,
+  syncPush,
   type SyncScheduler,
 } from '@/storage';
 import type {
@@ -92,17 +96,9 @@ export function useAuth(
     scheduler.start();
 
     const handleOffline = () => setSyncStatus('offline');
-    const handleOnline = () => {
-      if (profileRef.current && !profileRef.current.isGuest) {
-        void scheduler.flushNow();
-      } else {
-        setSyncStatus('idle');
-      }
-    };
 
     if (typeof window !== 'undefined') {
       window.addEventListener('offline', handleOffline);
-      window.addEventListener('online', handleOnline);
     }
 
     return () => {
@@ -110,7 +106,6 @@ export function useAuth(
       schedulerRef.current = null;
       if (typeof window !== 'undefined') {
         window.removeEventListener('offline', handleOffline);
-        window.removeEventListener('online', handleOnline);
       }
     };
   }, [profileRef, replaceProfile]);
@@ -125,7 +120,19 @@ export function useAuth(
     (async () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         if (!cancelled) {
-          setAuthState({ status: 'guest', user: null });
+          const current = profileRef.current;
+          if (current && !current.isGuest) {
+            setAuthState({
+              status: 'authenticated',
+              user: {
+                id: current.id,
+                nickname: current.nickname,
+                createdAt: current.createdAt,
+              },
+            });
+          } else {
+            setAuthState({ status: 'guest', user: null });
+          }
           setSyncStatus('offline');
         }
         return;
@@ -143,19 +150,63 @@ export function useAuth(
         }
 
         const localProfile = profileRef.current;
-        const since =
-          localProfile && !localProfile.isGuest && localProfile.id === me.profile.id
-            ? localProfile.lastSyncedAt
-            : 0;
+        const isSameLocalProfile = Boolean(
+          localProfile && !localProfile.isGuest && localProfile.id === me.profile.id,
+        );
 
         setAuthState({ status: 'authenticated', user: me.user });
         setSyncStatus('syncing');
 
-        const pull = await syncPull(since);
+        if (isSameLocalProfile && localProfile) {
+          const localBeforePullUpdatedAt = localProfile.updatedAt;
+          const localDeltas = await getDeltasSince(localProfile.id, localProfile.lastSyncedAt);
+          if (cancelled) {
+            return;
+          }
+
+          const hasPendingLocalEdits =
+            localProfile.updatedAt > localProfile.lastSyncedAt ||
+            localDeltas.seen.length > 0 ||
+            localDeltas.mistakes.length > 0;
+
+          if (hasPendingLocalEdits) {
+            await schedulerRef.current?.flushNow();
+            return;
+          }
+
+          const pull = await syncPull(localProfile.lastSyncedAt);
+          if (cancelled) {
+            return;
+          }
+
+          const latestLocal = profileRef.current;
+          if (
+            latestLocal &&
+            latestLocal.id === localProfile.id &&
+            latestLocal.updatedAt > localBeforePullUpdatedAt
+          ) {
+            // User solved a puzzle or edited preferences during cold-start; push-merge instead.
+            await schedulerRef.current?.flushNow();
+            return;
+          }
+
+          const merged = await applyServerSyncSnapshot(pull);
+          if (cancelled) {
+            return;
+          }
+          await replaceProfile(merged, false, false);
+          setSyncStatus('synced');
+          return;
+        }
+
+        const pull = await syncPull(0);
         if (cancelled) {
           return;
         }
         const merged = await applyServerSyncSnapshot(pull);
+        if (cancelled) {
+          return;
+        }
         await replaceProfile(merged, false, false);
         setSyncStatus('synced');
       } catch {
@@ -239,7 +290,21 @@ export function useAuth(
           Object.keys(bundle.profile.dailyCompleted).length > 0 ||
           bundle.seen.length > 0 ||
           bundle.mistakes.length > 0);
-      const guestData = hasGuestProgress ? bundle : undefined;
+      const batches =
+        hasGuestProgress && bundle
+          ? chunkSyncDeltas(bundle.seen, bundle.mistakes, SYNC_MAX_ITEMS_PER_PUSH)
+          : [];
+      const firstBatch = batches[0] ?? { seen: [], mistakes: [] };
+      const remainingBatches = batches.slice(1);
+
+      const guestData =
+        hasGuestProgress && bundle
+          ? {
+              profile: bundle.profile,
+              seen: firstBatch.seen,
+              mistakes: firstBatch.mistakes,
+            }
+          : undefined;
 
       const response = await authRegister({
         nickname: params.nickname.trim(),
@@ -249,6 +314,10 @@ export function useAuth(
         guestData,
       });
 
+      const pendingSeen = remainingBatches.flatMap((b) => b.seen);
+      const pendingMistakes = remainingBatches.flatMap((b) => b.mistakes);
+      const hasRemaining = remainingBatches.length > 0;
+
       const merged = await applyServerSyncSnapshot(
         {
           profile: response.profile,
@@ -257,11 +326,58 @@ export function useAuth(
           serverTime: response.serverTime,
         },
         guestId,
+        hasRemaining
+          ? {
+              pendingSeen,
+              pendingMistakes,
+              overrideLastSyncedAt: 0,
+            }
+          : undefined,
       );
 
       await replaceProfile(merged, false, false);
       setAuthState({ status: 'authenticated', user: response.user });
-      setSyncStatus('synced');
+
+      if (!hasRemaining) {
+        setSyncStatus('synced');
+        return;
+      }
+
+      // Push remaining guest batches sequentially; if any network failure occurs,
+      // lastSyncedAt stays 0 so the sync scheduler retries cleanly.
+      setSyncStatus('syncing');
+      try {
+        let activeSnapshot: PlayerProfile = {
+          ...merged,
+          lastSyncedAt: response.serverTime,
+        };
+        let latestPush = null;
+        for (const batch of remainingBatches) {
+          latestPush = await syncPush({
+            profile: activeSnapshot,
+            seen: batch.seen,
+            mistakes: batch.mistakes,
+            clientSyncAt: Date.now(),
+            since: activeSnapshot.lastSyncedAt,
+          });
+          activeSnapshot = {
+            ...latestPush.profile,
+            isGuest: false,
+            lastSyncedAt: latestPush.serverTime,
+          };
+        }
+
+        if (latestPush) {
+          const finalSynced = await applyServerSyncSnapshot(latestPush);
+          await replaceProfile(finalSynced, false, false);
+        }
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus(
+          typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error',
+        );
+        schedulerRef.current?.notifyActivity(0);
+      }
     },
     [profileRef, replaceProfile],
   );

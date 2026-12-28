@@ -8,6 +8,7 @@ import {
   pickNextFromBucket,
   ratingToBucketKey,
   RUSH_CONFIGS,
+  shouldCountRushSolve,
 } from '@/core';
 import { loadBucketShard, prefetchBuckets } from '@/storage';
 import { usePuzzleSession } from '@/hooks/usePuzzleSession';
@@ -74,6 +75,8 @@ export function RushView({
   const endingRef = useRef(false);
   const nextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTickSecRef = useRef<number>(-1);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const screenRef = useRef<RushScreen>('start');
   screenRef.current = screen;
 
@@ -85,7 +88,10 @@ export function RushView({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
       clearNextTimer();
       onHudUpdate?.(null);
     };
@@ -127,6 +133,9 @@ export function RushView({
       }
       onNotifyActivity(Math.max(1, resultsRef.current.length));
 
+      if (!mountedRef.current) {
+        return;
+      }
       setSummary(runSummary);
       setScreen('summary');
       onHudUpdate?.(null);
@@ -182,8 +191,14 @@ export function RushView({
   const loadRushPuzzleRef = useRef<(k: number) => Promise<void>>(async () => {});
 
   const sessionCtrl = usePuzzleSession('rush', {
-    onSolved: (puzzle) => {
-      if (screenRef.current !== 'playing' || endingRef.current || livesRef.current <= 0) {
+    onSolved: (puzzle, info) => {
+      if (
+        !shouldCountRushSolve(info, {
+          isPlaying: screenRef.current === 'playing',
+          isEnding: endingRef.current,
+          lives: livesRef.current,
+        })
+      ) {
         return;
       }
       const nextScore = scoreRef.current + 1;
@@ -229,6 +244,7 @@ export function RushView({
 
   const loadRushPuzzle = useCallback(
     async (solvedCount: number) => {
+      const seq = ++loadSeqRef.current;
       setLoadingPuzzle(true);
       setLoadError(null);
       setFeedbackNote(null);
@@ -258,6 +274,9 @@ export function RushView({
           } catch {
             continue;
           }
+          if (!mountedRef.current || seq !== loadSeqRef.current || endingRef.current) {
+            return;
+          }
           const picked = pickNextFromBucket(
             shard.rows,
             seed,
@@ -275,6 +294,9 @@ export function RushView({
         }
         throw new Error('Sem puzzles suficientes no dataset.');
       } catch {
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
         setLoadError('Falha ao carregar puzzles para o Rush.');
         setLoadingPuzzle(false);
       }
@@ -512,6 +534,7 @@ export function RushView({
       onRetryLoad={() => void loadRushPuzzle(scoreRef.current)}
       statusNote={feedbackNote}
       showNextButton={false}
+      allowRetry={false}
       hideHintAndSolution={true}
       panelHeader={panelHeader}
       mobileSubHeader={mobileSubHeader}

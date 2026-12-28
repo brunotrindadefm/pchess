@@ -10,7 +10,9 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type { BoardTheme, PlayerPreferences, PlayerProfile, SyncStatus } from '@/types';
+import { BOARD_THEMES } from '@/core';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
+import type { PlayerPreferences, PlayerProfile, SyncStatus } from '@/types';
 
 export interface ProfileModalProps {
   profile: PlayerProfile;
@@ -24,12 +26,6 @@ export interface ProfileModalProps {
   onLogout: () => Promise<void>;
   onClose: () => void;
 }
-
-const BOARD_THEMES: Array<{ id: BoardTheme; label: string; light: string; dark: string }> = [
-  { id: 'clube', label: 'Clube Verde', light: '#ebecd0', dark: '#739552' },
-  { id: 'nogueira', label: 'Nogueira', light: '#ecd8b8', dark: '#a97a54' },
-  { id: 'ardosia', label: 'Ardósia', light: '#dee3e6', dark: '#7e96a3' },
-];
 
 function syncLabel(status: SyncStatus): string {
   switch (status) {
@@ -59,6 +55,7 @@ export function ProfileModal({
   onClose,
 }: ProfileModalProps) {
   const [syncingManual, setSyncingManual] = useState(false);
+  const dialogRef = useDialogA11y(onClose);
 
   const handleSync = async () => {
     setSyncingManual(true);
@@ -78,7 +75,9 @@ export function ProfileModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[20px] border border-[var(--border-strong)] bg-surface p-5 shadow-2xl sm:rounded-[var(--radius-lg)]"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-[20px] border border-[var(--border-strong)] bg-surface p-5 shadow-2xl focus:outline-none sm:rounded-[var(--radius-lg)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

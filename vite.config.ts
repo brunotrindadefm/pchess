@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -9,6 +10,11 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 const apiEntryPath = resolve(rootDir, 'api/index.ts');
+
+// Resolve workbox-window through vite-plugin-pwa so pnpm strict mode works cleanly with Rolldown.
+const requireFromRoot = createRequire(import.meta.url);
+const requireFromPwa = createRequire(requireFromRoot.resolve('vite-plugin-pwa/package.json'));
+const workboxWindowDir = dirname(requireFromPwa.resolve('workbox-window/package.json'));
 
 async function readNodeRequestBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -152,6 +158,7 @@ function pchessApiDevPlugin(): Plugin {
             server: { middlewareMode: true },
             appType: 'custom',
             configFile: false,
+            optimizeDeps: { noDiscovery: true },
             resolve: {
               alias: {
                 '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -195,6 +202,7 @@ export default defineConfig({
     pchessApiDevPlugin(),
     VitePWA({
       registerType: 'prompt',
+      injectRegister: false,
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
@@ -233,12 +241,12 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) => url.pathname.startsWith('/engine/'),
-            handler: 'CacheFirst',
+            handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'pchess-engine',
               expiration: {
                 maxEntries: 6,
-                maxAgeSeconds: 365 * 24 * 60 * 60,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
               },
               cacheableResponse: {
                 statuses: [0, 200],
@@ -252,6 +260,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      'workbox-window': workboxWindowDir,
     },
   },
 });

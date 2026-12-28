@@ -161,10 +161,6 @@ export async function getOrCreateActiveProfile(
   return guest;
 }
 
-export async function getProfile(profileId: string): Promise<PlayerProfile | null> {
-  return getProfileRecord(profileId);
-}
-
 /**
  * Persists a profile snapshot to local storage. Updates `updatedAt` by default.
  */
@@ -295,14 +291,24 @@ export async function exportGuestMigrationBundle(
   };
 }
 
+export interface ApplySyncSnapshotOptions {
+  /** Extra local seen rows (e.g. remaining guest migration batches) to retain under the target profile ID. */
+  pendingSeen?: readonly SeenDelta[];
+  /** Extra local mistake rows (e.g. remaining guest migration batches) to retain under the target profile ID. */
+  pendingMistakes?: readonly MistakeEntry[];
+  /** Overrides persisted `lastSyncedAt` (e.g. `0` when additional batches remain to be pushed). */
+  overrideLastSyncedAt?: number;
+}
+
 /**
  * Applies a consolidated server sync snapshot into IndexedDB, preserving any
  * local-only cachedRow snapshots for offline mistake review, and advances
- * `lastSyncedAt = serverData.serverTime`.
+ * `lastSyncedAt = serverData.serverTime` (unless overridden).
  */
 export async function applyServerSyncSnapshot(
   serverData: SyncPullResponse,
   existingGuestId?: string,
+  options?: ApplySyncSnapshotOptions,
 ): Promise<PlayerProfile> {
   const targetId = serverData.profile.id;
   const cachedRows = new Map<string, MistakeEntry['cachedRow']>();
@@ -326,27 +332,51 @@ export async function applyServerSyncSnapshot(
   const syncedProfile: PlayerProfile = {
     ...serverData.profile,
     isGuest: false,
-    lastSyncedAt: serverData.serverTime,
+    lastSyncedAt: options?.overrideLastSyncedAt ?? serverData.serverTime,
   };
 
   await putProfileRecord(syncedProfile);
 
-  if (serverData.seen.length > 0) {
-    const seenRecords: SeenPuzzleRecord[] = serverData.seen.map((s) => ({
+  const seenMap = new Map<string, SeenPuzzleRecord>();
+  if (options?.pendingSeen) {
+    for (const s of options.pendingSeen) {
+      seenMap.set(s.puzzleId, {
+        profileId: targetId,
+        puzzleId: s.puzzleId,
+        status: s.status,
+        updatedAt: Math.max(1, s.updatedAt),
+      });
+    }
+  }
+  for (const s of serverData.seen) {
+    seenMap.set(s.puzzleId, {
       profileId: targetId,
       puzzleId: s.puzzleId,
       status: s.status,
       updatedAt: s.updatedAt,
-    }));
-    await putSeenRecordsBulk(seenRecords);
+    });
+  }
+  if (seenMap.size > 0) {
+    await putSeenRecordsBulk(Array.from(seenMap.values()));
   }
 
-  if (serverData.mistakes.length > 0) {
-    const mergedMistakes: MistakeEntry[] = serverData.mistakes.map((m) => {
+  const mistakeMap = new Map<string, MistakeEntry>();
+  if (options?.pendingMistakes) {
+    for (const m of options.pendingMistakes) {
       const preservedRow = m.cachedRow ?? cachedRows.get(m.puzzleId);
-      return preservedRow ? { ...m, cachedRow: preservedRow } : { ...m };
-    });
-    await putMistakeRecordsBulk(targetId, mergedMistakes);
+      const normalized = { ...m, updatedAt: Math.max(1, m.updatedAt) };
+      mistakeMap.set(
+        m.puzzleId,
+        preservedRow ? { ...normalized, cachedRow: preservedRow } : normalized,
+      );
+    }
+  }
+  for (const m of serverData.mistakes) {
+    const preservedRow = m.cachedRow ?? cachedRows.get(m.puzzleId);
+    mistakeMap.set(m.puzzleId, preservedRow ? { ...m, cachedRow: preservedRow } : { ...m });
+  }
+  if (mistakeMap.size > 0) {
+    await putMistakeRecordsBulk(targetId, Array.from(mistakeMap.values()));
   }
 
   if (existingGuestId && existingGuestId !== targetId) {

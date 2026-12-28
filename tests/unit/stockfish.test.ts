@@ -228,7 +228,7 @@ describe('StockfishClient', () => {
     expect(latestStream.lines).toHaveLength(2);
     expect(latestStream.lines[0].multipv).toBe(1);
     expect(latestStream.lines[0].scoreCp).toBe(35);
-    expect(latestStream.lines[0].sanPv).toEqual(['e4', 'e5']);
+    expect(latestStream.lines[0].pv).toEqual(['e2e4', 'e7e5']);
     expect(latestStream.lines[1].multipv).toBe(2);
     expect(latestStream.lines[1].scoreCp).toBe(20);
 
@@ -287,6 +287,53 @@ describe('StockfishClient', () => {
     expect(updates2).toHaveLength(1);
     expect(updates2[0].fen).toBe(fen2);
     expect(updates2[0].lines[0].scoreCp).toBe(-50);
+
+    client.dispose();
+  });
+
+  it('waits for all pending readyok barriers across rapid back-to-back analyze() calls', async () => {
+    const worker = new MockWorker();
+    const client = new StockfishClient({
+      workerFactory: () => worker,
+    });
+
+    const fen1 = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fen2 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const fen3 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+
+    const updates3: EngineEval[] = [];
+
+    const p1 = client.analyze(fen1, {}, () => {});
+    worker.emit('uciok');
+    worker.emit('readyok');
+    await p1;
+
+    // Rapidly supersede fen1 -> fen2 -> fen3 before any readyok returns.
+    const p2 = client.analyze(fen2, {}, () => {});
+    await flushMicrotasks();
+    const p3 = client.analyze(fen3, {}, (ev) => updates3.push(ev));
+    await flushMicrotasks();
+
+    // Two `isready` barriers were issued (after handshake).
+    expect(worker.sent.filter((cmd) => cmd === 'isready')).toHaveLength(3);
+    expect(worker.sent.filter((cmd) => cmd === `position fen ${fen3}`)).toHaveLength(0);
+
+    // First readyok must NOT release fen3 yet (pendingReadyCount drops 2 -> 1).
+    worker.emit('readyok');
+    await flushMicrotasks();
+    expect(worker.sent.filter((cmd) => cmd === `position fen ${fen2}`)).toHaveLength(0);
+    expect(worker.sent.filter((cmd) => cmd === `position fen ${fen3}`)).toHaveLength(0);
+
+    // Second readyok drops pendingReadyCount 1 -> 0 and starts only fen3.
+    worker.emit('readyok');
+    await Promise.all([p2, p3]);
+    expect(worker.sent.filter((cmd) => cmd === `position fen ${fen2}`)).toHaveLength(0);
+    expect(worker.sent.filter((cmd) => cmd === `position fen ${fen3}`)).toHaveLength(1);
+
+    worker.emit('info depth 12 multipv 1 score cp 45 pv g1f3');
+    expect(updates3).toHaveLength(1);
+    expect(updates3[0].fen).toBe(fen3);
+    expect(updates3[0].lines[0].scoreCp).toBe(45);
 
     client.dispose();
   });

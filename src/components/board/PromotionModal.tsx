@@ -1,4 +1,5 @@
 import type { PromotionPiece } from '@/core';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { X } from 'lucide-react';
 
 export interface PromotionModalProps {
@@ -21,6 +22,8 @@ const PROMO_OPTIONS: Array<{
 ];
 
 export function PromotionModal({ color, onSelect, onCancel }: PromotionModalProps) {
+  const dialogRef = useDialogA11y(onCancel);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
@@ -30,7 +33,9 @@ export function PromotionModal({ color, onSelect, onCancel }: PromotionModalProp
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-xs rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-surface p-4 shadow-2xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-xs rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-surface p-4 shadow-2xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Heart, Loader2, RefreshCw, Trophy } from 'lucide-react';
 import { loadManifest } from '@/storage';
 import { useProfile } from '@/hooks/useProfile';
@@ -6,20 +6,43 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { AppShell } from '@/components/layout/AppShell';
 import type { AppRoute } from '@/components/layout/BottomNav';
-import { AuthModal } from '@/components/auth/AuthModal';
-import { ProfileModal } from '@/components/profile/ProfileModal';
+import { PwaUpdateToast } from '@/components/pwa/PwaUpdateToast';
 import { RankedView } from '@/features/ranked/RankedView';
-import { RushView } from '@/features/rush/RushView';
-import { ThemesView } from '@/features/themes/ThemesView';
-import { DailyView } from '@/features/daily/DailyView';
-import { ReviewView } from '@/features/review/ReviewView';
-import type { BoardTheme, DatasetManifest } from '@/types';
+import type { BoardTheme, DatasetManifest, PlayerPreferences } from '@/types';
+
+const RushView = lazy(() =>
+  import('@/features/rush/RushView').then((m) => ({ default: m.RushView })),
+);
+const ThemesView = lazy(() =>
+  import('@/features/themes/ThemesView').then((m) => ({ default: m.ThemesView })),
+);
+const DailyView = lazy(() =>
+  import('@/features/daily/DailyView').then((m) => ({ default: m.DailyView })),
+);
+const ReviewView = lazy(() =>
+  import('@/features/review/ReviewView').then((m) => ({ default: m.ReviewView })),
+);
+const AuthModal = lazy(() =>
+  import('@/components/auth/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const ProfileModal = lazy(() =>
+  import('@/components/profile/ProfileModal').then((m) => ({ default: m.ProfileModal })),
+);
 
 interface RushHud {
   active: boolean;
   score: number;
   lives: number;
   timeLabel: string;
+}
+
+function ViewLoadingFallback() {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <Loader2 className="h-7 w-7 animate-spin text-accent" />
+      <span className="text-sm font-medium text-ink-secondary">Carregando modo...</span>
+    </div>
+  );
 }
 
 export function App() {
@@ -56,11 +79,20 @@ export function App() {
   const profile = profileCtrl.profile;
   const isAuthenticated = authCtrl.authState.status === 'authenticated';
 
+  const handleUpdatePreferences = useCallback(
+    async (patch: Partial<PlayerPreferences>) => {
+      await profileCtrl.updatePreferences(patch);
+      authCtrl.notifyActivity(0);
+    },
+    [authCtrl, profileCtrl],
+  );
+
   const handleSelectBoardTheme = useCallback(
     (theme: BoardTheme) => {
       void profileCtrl.setBoardTheme(theme);
+      authCtrl.notifyActivity(0);
     },
-    [profileCtrl],
+    [authCtrl, profileCtrl],
   );
 
   const handleToggleSound = useCallback(() => {
@@ -70,7 +102,8 @@ export function App() {
     void profileCtrl.updatePreferences({
       soundEnabled: !profile.preferences.soundEnabled,
     });
-  }, [profile, profileCtrl]);
+    authCtrl.notifyActivity(0);
+  }, [authCtrl, profile, profileCtrl]);
 
   const handleNavigate = useCallback((nextRoute: AppRoute) => {
     setRoute(nextRoute);
@@ -157,65 +190,73 @@ export function App() {
             profileCtrl={profileCtrl}
             onNotifyActivity={authCtrl.notifyActivity}
           />
-        ) : route === 'rush' ? (
-          <RushView
-            manifest={manifest}
-            profile={profile}
-            profileCtrl={profileCtrl}
-            onNotifyActivity={authCtrl.notifyActivity}
-            onHudUpdate={setRushHud}
-          />
-        ) : route === 'themes' ? (
-          <ThemesView
-            manifest={manifest}
-            profile={profile}
-            profileCtrl={profileCtrl}
-            dueMistakesCount={profileCtrl.dueMistakesCount}
-            onOpenReview={() => handleNavigate('review')}
-            onNotifyActivity={authCtrl.notifyActivity}
-          />
-        ) : route === 'daily' ? (
-          <DailyView
-            manifest={manifest}
-            profile={profile}
-            profileCtrl={profileCtrl}
-            onNotifyActivity={authCtrl.notifyActivity}
-          />
         ) : (
-          <ReviewView
-            manifest={manifest}
-            profile={profile}
-            profileCtrl={profileCtrl}
-            onNotifyActivity={authCtrl.notifyActivity}
-          />
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {route === 'rush' ? (
+              <RushView
+                manifest={manifest}
+                profile={profile}
+                profileCtrl={profileCtrl}
+                onNotifyActivity={authCtrl.notifyActivity}
+                onHudUpdate={setRushHud}
+              />
+            ) : route === 'themes' ? (
+              <ThemesView
+                manifest={manifest}
+                profile={profile}
+                profileCtrl={profileCtrl}
+                dueMistakesCount={profileCtrl.dueMistakesCount}
+                onOpenReview={() => handleNavigate('review')}
+                onNotifyActivity={authCtrl.notifyActivity}
+              />
+            ) : route === 'daily' ? (
+              <DailyView
+                manifest={manifest}
+                profile={profile}
+                profileCtrl={profileCtrl}
+                onNotifyActivity={authCtrl.notifyActivity}
+              />
+            ) : (
+              <ReviewView
+                manifest={manifest}
+                profile={profile}
+                profileCtrl={profileCtrl}
+                onNotifyActivity={authCtrl.notifyActivity}
+              />
+            )}
+          </Suspense>
         )}
       </AppShell>
 
-      {authModal.open && profile && (
-        <AuthModal
-          initialTab={authModal.tab}
-          isGuest={profile.isGuest}
-          guestSolvedCount={profile.totalSolved}
-          onLogin={authCtrl.login}
-          onRegister={authCtrl.register}
-          onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
-        />
-      )}
+      <Suspense fallback={null}>
+        {authModal.open && profile && (
+          <AuthModal
+            initialTab={authModal.tab}
+            isGuest={profile.isGuest}
+            guestSolvedCount={profile.totalSolved}
+            onLogin={authCtrl.login}
+            onRegister={authCtrl.register}
+            onClose={() => setAuthModal((prev) => ({ ...prev, open: false }))}
+          />
+        )}
 
-      {profileModalOpen && profile && (
-        <ProfileModal
-          profile={profile}
-          isAuthenticated={isAuthenticated}
-          syncStatus={authCtrl.syncStatus}
-          canInstallPwa={pwaInstall.canInstall}
-          onInstallPwa={pwaInstall.install}
-          onSyncNow={authCtrl.syncNow}
-          onUpdatePreferences={profileCtrl.updatePreferences}
-          onOpenAuth={(tab) => setAuthModal({ open: true, tab })}
-          onLogout={authCtrl.logout}
-          onClose={() => setProfileModalOpen(false)}
-        />
-      )}
+        {profileModalOpen && profile && (
+          <ProfileModal
+            profile={profile}
+            isAuthenticated={isAuthenticated}
+            syncStatus={authCtrl.syncStatus}
+            canInstallPwa={pwaInstall.canInstall}
+            onInstallPwa={pwaInstall.install}
+            onSyncNow={authCtrl.syncNow}
+            onUpdatePreferences={handleUpdatePreferences}
+            onOpenAuth={(tab) => setAuthModal({ open: true, tab })}
+            onLogout={authCtrl.logout}
+            onClose={() => setProfileModalOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      <PwaUpdateToast />
     </>
   );
 }

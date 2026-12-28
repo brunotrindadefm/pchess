@@ -26,3 +26,13 @@ export function getRushTargetRating(solvedCount: number): number {
   const k = Math.max(0, solvedCount);
   return Math.min(2850, 500 + Math.round(k * 45 + Math.pow(k, 1.15) * 4));
 }
+
+/**
+ * Guards Puzzle Rush scoring so only clean (error-free) solves during an active run count.
+ */
+export function shouldCountRushSolve(
+  info: { clean: boolean },
+  run: { isPlaying: boolean; isEnding: boolean; lives: number },
+): boolean {
+  return info.clean && run.isPlaying && !run.isEnding && run.lives > 0;
+}

@@ -20,6 +20,13 @@ export interface ReviewViewProps {
   onNotifyActivity: (delta?: number) => void;
 }
 
+class OrphanedMistakeError extends Error {
+  constructor() {
+    super('Este puzzle não está mais disponível no pacote atual.');
+    this.name = 'OrphanedMistakeError';
+  }
+}
+
 function boxLabel(entry: MistakeEntry): string {
   if (entry.mastered) {
     return 'Dominado';
@@ -36,6 +43,7 @@ export function ReviewView({
   const [dueList, setDueList] = useState<MistakeEntry[]>([]);
   const [upcomingList, setUpcomingList] = useState<MistakeEntry[]>([]);
   const [activeEntry, setActiveEntry] = useState<MistakeEntry | null>(null);
+  const [orphanedEntry, setOrphanedEntry] = useState<MistakeEntry | null>(null);
   const [practiceUpcoming, setPracticeUpcoming] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -44,6 +52,16 @@ export function ReviewView({
   const activeEntryRef = useRef<MistakeEntry | null>(null);
   activeEntryRef.current = activeEntry;
   const handledPuzzleRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+    };
+  }, []);
 
   const resolvePuzzle = useCallback(
     async (entry: MistakeEntry): Promise<Puzzle> => {
@@ -53,57 +71,11 @@ export function ReviewView({
       const shard = await loadBucketShard(entry.bucketKey, manifest.version);
       const row = shard.rows.find((r) => r[0] === entry.puzzleId);
       if (!row) {
-        throw new Error('Puzzle não encontrado no pacote local.');
+        throw new OrphanedMistakeError();
       }
       return hydratePuzzle(row, manifest.themes);
     },
     [manifest.themes, manifest.version],
-  );
-
-  const loadEntry = useCallback(
-    async (entry: MistakeEntry) => {
-      setLoading(true);
-      setLoadError(null);
-      setProgressNote(null);
-      handledPuzzleRef.current = null;
-      setActiveEntry(entry);
-      try {
-        const puzzle = await resolvePuzzle(entry);
-        sessionCtrl.loadPuzzle(puzzle);
-        setLoading(false);
-      } catch (err) {
-        setLoadError(
-          err instanceof Error ? err.message : 'Falha ao carregar o puzzle para revisão.',
-        );
-        setLoading(false);
-      }
-    },
-    // sessionCtrl is assigned below; safe via ref/closure pattern.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolvePuzzle],
-  );
-
-  const refreshAndLoad = useCallback(
-    async (allowUpcoming: boolean) => {
-      setLoading(true);
-      setLoadError(null);
-      const all = await loadMistakes(profile.id);
-      const now = Date.now();
-      const due = getDueMistakes(all, now);
-      const upcoming = getUpcomingMistakes(all);
-      setDueList(due);
-      setUpcomingList(upcoming);
-      await profileCtrl.refreshDueMistakesCount();
-
-      const nextPool = due.length > 0 ? due : allowUpcoming ? upcoming : [];
-      if (nextPool.length === 0) {
-        setActiveEntry(null);
-        setLoading(false);
-        return;
-      }
-      await loadEntry(nextPool[0]);
-    },
-    [loadEntry, profile.id, profileCtrl],
   );
 
   const sessionCtrl = usePuzzleSession('review', {
@@ -113,15 +85,22 @@ export function ReviewView({
         return;
       }
       handledPuzzleRef.current = puzzle.id;
-      const promoted = promoteMistakeEntry(entry, Date.now());
-      await profileCtrl.saveMistake(promoted);
-      setActiveEntry(promoted);
-      setProgressNote(
-        promoted.mastered
-          ? 'Excelente! Puzzle dominado.'
-          : `Promovido para ${boxLabel(promoted)}.`,
-      );
-      onNotifyActivity(1);
+      try {
+        const promoted = promoteMistakeEntry(entry, Date.now());
+        await profileCtrl.saveMistake(promoted);
+        if (!mountedRef.current) {
+          return;
+        }
+        setActiveEntry(promoted);
+        setProgressNote(
+          promoted.mastered
+            ? 'Excelente! Puzzle dominado.'
+            : `Promovido para ${boxLabel(promoted)}.`,
+        );
+        onNotifyActivity(1);
+      } catch {
+        // Non-fatal if persistence fails; keep gameplay responsive.
+      }
     },
     onFirstError: async (puzzle) => {
       const entry = activeEntryRef.current;
@@ -129,21 +108,130 @@ export function ReviewView({
         return;
       }
       handledPuzzleRef.current = puzzle.id;
-      const demoted = recordMistakeEntry(entry, puzzle, Date.now(), true, entry.cachedRow);
-      await profileCtrl.saveMistake(demoted);
-      setActiveEntry(demoted);
-      setProgressNote('Voltou para a Caixa 1/5 para reforço.');
-      onNotifyActivity(1);
+      try {
+        const demoted = recordMistakeEntry(entry, puzzle, Date.now(), true, entry.cachedRow);
+        await profileCtrl.saveMistake(demoted);
+        if (!mountedRef.current) {
+          return;
+        }
+        setActiveEntry(demoted);
+        setProgressNote('Voltou para a Caixa 1/5 para reforço.');
+        onNotifyActivity(1);
+      } catch {
+        // Non-fatal if persistence fails; keep gameplay responsive.
+      }
     },
   });
 
+  const loadPuzzle = sessionCtrl.loadPuzzle;
+
+  const retireOrphanedEntry = useCallback(
+    async (entry: MistakeEntry) => {
+      await profileCtrl.saveMistake({
+        ...entry,
+        mastered: true,
+        updatedAt: Date.now(),
+      });
+      onNotifyActivity(0);
+    },
+    [onNotifyActivity, profileCtrl],
+  );
+
+  const refreshAndLoad = useCallback(
+    async (allowUpcoming: boolean) => {
+      const seq = ++loadSeqRef.current;
+      setLoading(true);
+      setLoadError(null);
+      setOrphanedEntry(null);
+      setProgressNote(null);
+      handledPuzzleRef.current = null;
+
+      try {
+        const all = await loadMistakes(profile.id);
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
+
+        const now = Date.now();
+        let due = getDueMistakes(all, now);
+        let upcoming = getUpcomingMistakes(all);
+        const pool = due.length > 0 ? due : allowUpcoming ? upcoming : [];
+
+        for (const candidate of pool) {
+          try {
+            const puzzle = await resolvePuzzle(candidate);
+            if (!mountedRef.current || seq !== loadSeqRef.current) {
+              return;
+            }
+            setDueList(due);
+            setUpcomingList(upcoming);
+            await profileCtrl.refreshDueMistakesCount();
+            if (!mountedRef.current || seq !== loadSeqRef.current) {
+              return;
+            }
+            setActiveEntry(candidate);
+            loadPuzzle(puzzle);
+            setLoading(false);
+            return;
+          } catch (err) {
+            if (!mountedRef.current || seq !== loadSeqRef.current) {
+              return;
+            }
+            if (err instanceof OrphanedMistakeError) {
+              // Automatically master orphaned mistakes missing from the loaded shard so the queue never wedges.
+              try {
+                await retireOrphanedEntry(candidate);
+                due = due.filter((item) => item.puzzleId !== candidate.puzzleId);
+                upcoming = upcoming.filter((item) => item.puzzleId !== candidate.puzzleId);
+                continue;
+              } catch {
+                setDueList(due);
+                setUpcomingList(upcoming);
+                setActiveEntry(candidate);
+                setOrphanedEntry(candidate);
+                setLoadError(err.message);
+                setLoading(false);
+                return;
+              }
+            }
+            setDueList(due);
+            setUpcomingList(upcoming);
+            setActiveEntry(candidate);
+            setLoadError(
+              err instanceof Error ? err.message : 'Falha ao carregar o puzzle para revisão.',
+            );
+            setLoading(false);
+            return;
+          }
+        }
+
+        // All queued entries were mastered or queue is empty.
+        setDueList(due);
+        setUpcomingList(upcoming);
+        await profileCtrl.refreshDueMistakesCount();
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
+        setActiveEntry(null);
+        setLoading(false);
+      } catch {
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
+        setLoadError('Falha ao carregar sua fila de revisão.');
+        setLoading(false);
+      }
+    },
+    [loadPuzzle, profile.id, profileCtrl, resolvePuzzle, retireOrphanedEntry],
+  );
+
   useEffect(() => {
     void refreshAndLoad(false);
-    // Load review queue once when view mounts.
+    // Load review queue once when view mounts or profile changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.id]);
 
-  if (!loading && !activeEntry) {
+  if (!loading && !activeEntry && !loadError) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto px-4 py-6 text-center">
         <div className="w-full max-w-md space-y-4 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-surface p-6">
@@ -189,7 +277,7 @@ export function ReviewView({
       </div>
 
       {activeEntry && (
-        <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep p-3 space-y-2">
+        <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep p-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-ink">{boxLabel(activeEntry)}</span>
             <span className="text-ink-muted tabular-nums">
@@ -243,6 +331,23 @@ export function ReviewView({
       loading={loading}
       loadError={loadError}
       onRetryLoad={() => void refreshAndLoad(practiceUpcoming)}
+      loadErrorAction={
+        orphanedEntry
+          ? {
+              label: 'Remover da fila',
+              onClick: () => {
+                void (async () => {
+                  try {
+                    await retireOrphanedEntry(orphanedEntry);
+                  } catch {
+                    // Ignore failure and refresh queue anyway.
+                  }
+                  await refreshAndLoad(practiceUpcoming);
+                })();
+              },
+            }
+          : undefined
+      }
       statusNote={progressNote}
       nextLabel="Próximo erro"
       panelHeader={panelHeader}

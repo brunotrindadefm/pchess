@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, LayoutGrid, RotateCcw, Search } from 'lucide-react';
 import {
   hydratePuzzle,
@@ -47,8 +47,16 @@ export function ThemesView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [themeCount, setThemeCount] = useState<number>(0);
 
-  const cursorRef = useRef<number>(0);
   const loadSeqRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+    };
+  }, []);
 
   const sessionCtrl = usePuzzleSession('theme', {
     onSolved: (puzzle, info) => {
@@ -81,13 +89,13 @@ export function ThemesView({
   }, [searchQuery, selectedCategory]);
 
   const loadThemePuzzle = useCallback(
-    async (entry: ThemeCatalogEntry, filter: RatingFilter, resetCursor: boolean = false) => {
+    async (entry: ThemeCatalogEntry, filter: RatingFilter) => {
       const seq = ++loadSeqRef.current;
       setLoading(true);
       setLoadError(null);
       try {
         const shard = await loadThemeShard(entry.slug, manifest.version);
-        if (seq !== loadSeqRef.current) {
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
           return;
         }
         const range = RATING_RANGES[filter];
@@ -99,7 +107,8 @@ export function ThemesView({
         }
 
         const activeProfile = profileCtrl.profileRef.current ?? profile;
-        const startCursor = resetCursor ? 0 : cursorRef.current;
+        const themeKey = filter === 'all' ? entry.slug : `${entry.slug}:${filter}`;
+        const startCursor = activeProfile.themeCursors[themeKey] ?? 0;
         const shardKey = `theme:${entry.slug}:${filter}`;
         let picked = pickNextFromBucket(
           sliced,
@@ -108,21 +117,37 @@ export function ThemesView({
           startCursor,
           profileCtrl.seenSetRef.current,
         );
+        let wrapped = false;
 
         if (!picked) {
-          picked = pickNextFromBucket(sliced, activeProfile.seed, shardKey, 0, new Set());
+          wrapped = true;
+          const wrapCursor = startCursor % sliced.length;
+          picked = pickNextFromBucket(sliced, activeProfile.seed, shardKey, wrapCursor, new Set());
         }
 
         if (!picked) {
           throw new Error('Não foi possível selecionar um puzzle.');
         }
 
-        cursorRef.current = picked.nextCursor;
+        const nextCursor = wrapped ? picked.nextCursor % sliced.length : picked.nextCursor;
         const puzzle = hydratePuzzle(picked.row, manifest.themes);
+
+        await profileCtrl.updateProfile((p) => ({
+          ...p,
+          themeCursors: {
+            ...p.themeCursors,
+            [themeKey]: nextCursor,
+          },
+        }));
+        onNotifyActivity(0);
+
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
+          return;
+        }
         sessionCtrl.loadPuzzle(puzzle);
         setLoading(false);
       } catch (err) {
-        if (seq !== loadSeqRef.current) {
+        if (!mountedRef.current || seq !== loadSeqRef.current) {
           return;
         }
         setLoadError(
@@ -133,13 +158,12 @@ export function ThemesView({
         setLoading(false);
       }
     },
-    [manifest.themes, manifest.version, profile, profileCtrl.profileRef, profileCtrl.seenSetRef, sessionCtrl],
+    [manifest.themes, manifest.version, onNotifyActivity, profile, profileCtrl, sessionCtrl],
   );
 
   const openTheme = (entry: ThemeCatalogEntry) => {
     setActiveTheme(entry);
-    cursorRef.current = 0;
-    void loadThemePuzzle(entry, ratingFilter, true);
+    void loadThemePuzzle(entry, ratingFilter);
   };
 
   const closeTheme = () => {
@@ -173,8 +197,7 @@ export function ThemesView({
                 type="button"
                 onClick={() => {
                   setRatingFilter(key);
-                  cursorRef.current = 0;
-                  void loadThemePuzzle(activeTheme, key, true);
+                  void loadThemePuzzle(activeTheme, key);
                 }}
                 className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   active
@@ -225,12 +248,12 @@ export function ThemesView({
           onHint={sessionCtrl.handleHint}
           onRetry={sessionCtrl.handleRetry}
           onRevealSolution={sessionCtrl.handleRevealSolution}
-          onNext={() => void loadThemePuzzle(activeTheme, ratingFilter, false)}
+          onNext={() => void loadThemePuzzle(activeTheme, ratingFilter)}
           onStepBack={sessionCtrl.handleStepBack}
           onStepForward={sessionCtrl.handleStepForward}
           loading={loading}
           loadError={loadError}
-          onRetryLoad={() => void loadThemePuzzle(activeTheme, ratingFilter, false)}
+          onRetryLoad={() => void loadThemePuzzle(activeTheme, ratingFilter)}
           panelHeader={panelHeader}
           mobileSubHeader={mobileSubHeader}
         />

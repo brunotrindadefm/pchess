@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const usePreviewServer = Boolean(process.env.CI || process.env.PLAYWRIGHT_PREVIEW);
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -31,9 +33,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm dev --host 127.0.0.1 --port 4173',
+    command: usePreviewServer
+      ? 'pnpm build && pnpm preview --host 127.0.0.1 --port 4173'
+      : 'pnpm dev --host 127.0.0.1 --port 4173',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    reuseExistingServer: !usePreviewServer,
+    timeout: usePreviewServer ? 120_000 : 60_000,
   },
 });

@@ -1,25 +1,19 @@
-import type { ReactNode } from 'react';
-import {
-  ArrowRight,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Cpu,
-  ExternalLink,
-  Eye,
-  Lightbulb,
-  Loader2,
-  RotateCcw,
-  Square,
-  X,
-} from 'lucide-react';
+import { lazy, Suspense, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { Check, Cpu, ExternalLink, Loader2, Square, X } from 'lucide-react';
 import { getThemeLabelPt, type PromotionPiece } from '@/core';
-import { AnalysisPanel } from '@/components/analysis/AnalysisPanel';
 import { PuzzleBoard } from '@/components/board/PuzzleBoard';
 import { PromotionModal } from '@/components/board/PromotionModal';
 import { useStockfishAnalysis } from '@/hooks/useStockfishAnalysis';
 import type { BoardTheme, PuzzleSessionState } from '@/types';
 import type { PendingPromotion } from '@/hooks/usePuzzleSession';
+import { AutoAdvanceBar } from './AutoAdvanceBar';
+import { MoveNavControls } from './MoveNavControls';
+import { PuzzleActionBar } from './PuzzleActionBar';
+import { getStatusInfo, PuzzleStatusBanner } from './PuzzleStatusBanner';
+
+const AnalysisPanel = lazy(() =>
+  import('@/components/analysis/AnalysisPanel').then((m) => ({ default: m.AnalysisPanel })),
+);
 
 export interface SessionHistoryDot {
   id: string;
@@ -46,9 +40,11 @@ export interface PuzzleWorkspaceProps {
   loading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
+  loadErrorAction?: { label: string; onClick: () => void };
   statusNote?: string | null;
   ratingDelta?: number | null;
   showNextButton?: boolean;
+  allowRetry?: boolean;
   nextLabel?: string;
   autoAdvanceActive?: boolean;
   autoAdvanceDurationMs?: number;
@@ -63,40 +59,12 @@ export interface PuzzleWorkspaceProps {
   hideHintAndSolution?: boolean;
 }
 
-function getStatusInfo(
-  session: PuzzleSessionState,
-  loading: boolean,
-  statusNote?: string | null,
-): { text: string; tone: 'neutral' | 'accent' | 'danger' | 'warn' } {
-  if (loading || session.phase === 'loading' || !session.puzzle) {
-    return { text: 'Carregando puzzle...', tone: 'neutral' };
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
   }
-  if (session.phase === 'opponent_setup') {
-    return { text: 'Lance do oponente...', tone: 'neutral' };
-  }
-  if (session.phase === 'opponent_reply') {
-    return { text: 'Correto! Aguardando resposta...', tone: 'accent' };
-  }
-  if (session.phase === 'solved') {
-    return {
-      text: statusNote || (session.hadError ? 'Resolvido com apoio' : 'Excelente! Puzzle resolvido'),
-      tone: 'accent',
-    };
-  }
-  if (session.phase === 'failed') {
-    return {
-      text: statusNote || 'Lance incorreto. Tente novamente.',
-      tone: 'danger',
-    };
-  }
-  if (session.phase === 'analyzing') {
-    return {
-      text: statusNote || 'Revisando lances da solução',
-      tone: 'neutral',
-    };
-  }
-  const colorLabel = session.puzzle.playerColor === 'w' ? 'Brancas' : 'Pretas';
-  return { text: `Sua vez — ${colorLabel}`, tone: 'neutral' };
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 export function PuzzleWorkspace({
@@ -118,9 +86,11 @@ export function PuzzleWorkspace({
   loading = false,
   loadError = null,
   onRetryLoad,
+  loadErrorAction,
   statusNote,
   ratingDelta = null,
   showNextButton = true,
+  allowRetry = true,
   nextLabel = 'Próximo',
   autoAdvanceActive = false,
   autoAdvanceDurationMs = 900,
@@ -137,6 +107,7 @@ export function PuzzleWorkspace({
   const isFinished = session.phase === 'solved' || session.phase === 'analyzing';
   const isWrong = session.phase === 'failed';
   const status = getStatusInfo(session, loading, statusNote);
+  const totalPlies = Math.max(0, session.historyFens.length - 1);
   const canStepBack = session.historyFens.length > 1 && session.viewPly > 0;
   const canStepForward =
     session.historyFens.length > 1 && session.viewPly < session.historyFens.length - 1;
@@ -147,78 +118,121 @@ export function PuzzleWorkspace({
     enabled: canAnalyze,
     puzzleId: puzzle?.id ?? null,
   });
-  const mobileBoardWidth = stockfish.isActive
-    ? 'w-[min(calc(100vw-12px),calc(100dvh-292px))]'
-    : 'w-[min(calc(100vw-12px),calc(100dvh-232px))]';
-  const mobileBoardMaxWidth = stockfish.isActive
-    ? 'max-w-[min(calc(100vw-12px),calc(100dvh-292px))]'
-    : 'max-w-[min(calc(100vw-12px),calc(100dvh-232px))]';
 
-  const statusToneClass =
-    status.tone === 'accent'
-      ? 'text-accent'
-      : status.tone === 'danger'
-        ? 'text-danger'
-        : status.tone === 'warn'
-          ? 'text-warn'
-          : 'text-ink';
+  // Dynamic vertical chrome reservation keeps bottom controls unclipped on short 375x667 viewports.
+  const mobileChromeOffsetPx =
+    232 +
+    (isFinished ? 16 : 0) +
+    (mobileSubHeader ? 48 : 0) +
+    (stockfish.isActive && canAnalyze ? 64 : 0);
+
+  const workspaceStyle = {
+    '--board-offset': `${mobileChromeOffsetPx}px`,
+  } as CSSProperties;
+
+  const mobileBoardWidth = 'w-[min(calc(100vw-12px),calc(100dvh-var(--board-offset)))]';
+  const mobileBoardMaxWidth = 'max-w-[min(calc(100vw-12px),calc(100dvh-var(--board-offset)))]';
+
+  // Desktop keyboard shortcuts: Left/Right step solution plies, Enter advances after completion.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (pendingPromotion || isEditableTarget(event.target)) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft' && isFinished && canStepBack) {
+        event.preventDefault();
+        onStepBack();
+      } else if (event.key === 'ArrowRight' && isFinished && canStepForward) {
+        event.preventDefault();
+        onStepForward();
+      } else if (
+        event.key === 'Enter' &&
+        showNextButton &&
+        (isFinished || isWrong) &&
+        !(event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement)
+      ) {
+        event.preventDefault();
+        onNext();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    canStepBack,
+    canStepForward,
+    isFinished,
+    isWrong,
+    onNext,
+    onStepBack,
+    onStepForward,
+    pendingPromotion,
+    showNextButton,
+  ]);
+
+  const analysisFallback = (
+    <div className="flex items-center justify-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-3 py-2 text-[11px] text-ink-muted">
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+      <span>Carregando painel de análise...</span>
+    </div>
+  );
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-between overflow-hidden px-1.5 py-1.5 lg:flex-row lg:items-center lg:justify-center lg:gap-6 lg:px-6 lg:py-4">
+    <div
+      style={workspaceStyle}
+      className="flex h-full w-full flex-col items-center justify-between overflow-hidden px-1.5 py-1.5 lg:flex-row lg:items-center lg:justify-center lg:gap-6 lg:px-6 lg:py-4"
+    >
       {/* Mobile compact sub-header (optional, e.g. theme name or review box badge) */}
       {mobileSubHeader && <div className="w-full shrink-0 lg:hidden">{mobileSubHeader}</div>}
 
       {/* Mobile Status Strip (32px) */}
-      <div className={`flex h-8 w-full ${mobileBoardMaxWidth} shrink-0 items-center justify-between gap-2 px-1 lg:hidden`}>
-        <div className="flex min-w-0 items-center gap-2">
-          {puzzle && (
-            <span
-              className={`h-3 w-3 shrink-0 rounded-full border border-white/25 ${
-                puzzle.playerColor === 'w' ? 'bg-[#f2f1e8]' : 'bg-[#22201d]'
-              }`}
-              aria-hidden="true"
-            />
-          )}
-          <span className={`truncate text-xs font-bold ${statusToneClass}`}>{status.text}</span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {ratingDelta !== null && ratingDelta !== 0 && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold font-mono tabular-nums ${
-                ratingDelta > 0
-                  ? 'bg-accent/20 text-accent'
-                  : 'bg-danger/20 text-danger'
-              }`}
-            >
-              {ratingDelta > 0 ? `+${ratingDelta}` : ratingDelta}
-            </span>
-          )}
-          {puzzle && (
-            <span className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-semibold font-mono text-ink-secondary tabular-nums">
-              {puzzle.rating}
-            </span>
-          )}
-        </div>
-      </div>
+      <PuzzleStatusBanner
+        puzzle={puzzle}
+        status={status}
+        ratingDelta={ratingDelta}
+        variant="mobile"
+        className={mobileBoardMaxWidth}
+      />
 
       {/* Board Stage */}
       <div className="relative flex shrink-0 flex-col items-center justify-center">
         {loadError ? (
-          <div className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center rounded-[var(--radius-md)] border border-danger/35 bg-surface p-5 text-center lg:w-[min(76dvh,620px)]`}>
-            <p className="mb-3 text-sm font-semibold text-ink">{loadError}</p>
-            {onRetryLoad && (
-              <button
-                type="button"
-                onClick={onRetryLoad}
-                className="min-h-[42px] rounded-[var(--radius-sm)] bg-accent px-4 text-sm font-bold text-[#171614]"
-              >
-                Tentar novamente
-              </button>
-            )}
+          <div
+            className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center gap-3 rounded-[var(--radius-md)] border border-danger/35 bg-surface p-5 text-center lg:w-[min(76dvh,620px)]`}
+          >
+            <p className="text-sm font-semibold text-ink">{loadError}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {loadErrorAction && (
+                <button
+                  type="button"
+                  onClick={loadErrorAction.onClick}
+                  className="min-h-[42px] rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-deep px-4 text-sm font-bold text-ink hover:bg-elevated"
+                >
+                  {loadErrorAction.label}
+                </button>
+              )}
+              {onRetryLoad && (
+                <button
+                  type="button"
+                  onClick={onRetryLoad}
+                  className="min-h-[42px] rounded-[var(--radius-sm)] bg-accent px-4 text-sm font-bold text-[#171614]"
+                >
+                  Tentar novamente
+                </button>
+              )}
+            </div>
           </div>
         ) : loading && !puzzle ? (
-          <div className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-surface lg:w-[min(76dvh,620px)]`}>
+          <div
+            className={`flex aspect-square ${mobileBoardWidth} flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-surface lg:w-[min(76dvh,620px)]`}
+          >
             <Loader2 className="h-7 w-7 animate-spin text-accent" />
             <span className="text-xs font-medium text-ink-secondary">Carregando puzzle...</span>
           </div>
@@ -245,38 +259,26 @@ export function PuzzleWorkspace({
         {isFinished && puzzle && (
           <div className="space-y-1.5">
             {stockfish.isActive && canAnalyze && (
-              <AnalysisPanel
-                status={stockfish.status}
-                evaluation={stockfish.evaluation}
-                error={stockfish.error}
-                onRetry={stockfish.retry}
-                variant="compact"
-              />
+              <Suspense fallback={analysisFallback}>
+                <AnalysisPanel
+                  status={stockfish.status}
+                  evaluation={stockfish.evaluation}
+                  error={stockfish.error}
+                  onRetry={stockfish.retry}
+                  variant="compact"
+                />
+              </Suspense>
             )}
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onStepBack}
-                  disabled={!canStepBack}
-                  aria-label="Lance anterior"
-                  className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="min-w-[40px] text-center font-mono text-ink-muted tabular-nums">
-                  {session.viewPly}/{Math.max(0, session.historyFens.length - 1)}
-                </span>
-                <button
-                  type="button"
-                  onClick={onStepForward}
-                  disabled={!canStepForward}
-                  aria-label="Próximo lance"
-                  className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-surface text-ink-secondary hover:text-ink disabled:opacity-35"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
+              <MoveNavControls
+                viewPly={session.viewPly}
+                totalPlies={totalPlies}
+                canStepBack={canStepBack}
+                canStepForward={canStepForward}
+                onStepBack={onStepBack}
+                onStepForward={onStepForward}
+                variant="mobile"
+              />
               <div className="flex items-center gap-2">
                 {canAnalyze && (
                   <button
@@ -318,76 +320,30 @@ export function PuzzleWorkspace({
         )}
 
         {autoAdvanceActive && (
-          <div className="flex items-center gap-2 rounded-[var(--radius-sm)] bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent">
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-deep">
-              <div
-                className="h-full bg-accent transition-all ease-linear"
-                style={{
-                  width: '100%',
-                  animation: `pchess-shrink ${autoAdvanceDurationMs}ms linear forwards`,
-                }}
-              />
-            </div>
-            {onCancelAutoAdvance && (
-              <button
-                type="button"
-                onClick={onCancelAutoAdvance}
-                className="flex items-center gap-1 text-ink hover:text-accent"
-              >
-                <X className="h-3 w-3" />
-                <span>Pausar</span>
-              </button>
-            )}
-          </div>
+          <AutoAdvanceBar
+            durationMs={autoAdvanceDurationMs}
+            onCancel={onCancelAutoAdvance}
+            variant="mobile"
+          />
         )}
 
-        <div className="flex items-center gap-2">
-          {!hideHintAndSolution && !isFinished && !isWrong && (
-            <button
-              type="button"
-              onClick={onHint}
-              disabled={!interactive}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-surface px-2 text-xs font-bold text-ink hover:bg-elevated disabled:opacity-40"
-            >
-              <Lightbulb className="h-4 w-4 text-warn" />
-              <span>{session.hintLevel === 1 ? 'Mostrar lance' : 'Dica'}</span>
-            </button>
-          )}
-
-          {(isWrong || isFinished) && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-surface px-2 text-xs font-bold text-ink hover:bg-elevated"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>Tentar novamente</span>
-            </button>
-          )}
-
-          {!hideHintAndSolution && !isFinished && (
-            <button
-              type="button"
-              onClick={onRevealSolution}
-              disabled={!puzzle || loading}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-surface px-2 text-xs font-bold text-ink-secondary hover:bg-elevated hover:text-ink disabled:opacity-40"
-            >
-              <Eye className="h-4 w-4" />
-              <span>Ver solução</span>
-            </button>
-          )}
-
-          {showNextButton && (isFinished || isWrong) && (
-            <button
-              type="button"
-              onClick={onNext}
-              className="flex min-h-[44px] flex-[1.2] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] bg-accent px-3 text-xs font-extrabold text-[#171614] hover:opacity-95"
-            >
-              <span>{nextLabel}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        <PuzzleActionBar
+          variant="mobile"
+          hasPuzzle={Boolean(puzzle)}
+          loading={loading}
+          interactive={interactive}
+          isFinished={isFinished}
+          isWrong={isWrong}
+          hintLevel={session.hintLevel}
+          hideHintAndSolution={hideHintAndSolution}
+          allowRetry={allowRetry}
+          showNextButton={showNextButton}
+          nextLabel={nextLabel}
+          onHint={onHint}
+          onRevealSolution={onRevealSolution}
+          onRetry={onRetry}
+          onNext={onNext}
+        />
       </div>
 
       {/* Desktop Right Tactical Panel (>= 1024px) */}
@@ -395,42 +351,16 @@ export function PuzzleWorkspace({
         <div className="space-y-4 overflow-y-auto pr-0.5">
           {panelHeader}
 
-          {/* Turn / Result Banner */}
-          <div
-            className={`rounded-[var(--radius-md)] border px-3.5 py-3 ${
-              status.tone === 'accent'
-                ? 'border-accent/40 bg-accent/10'
-                : status.tone === 'danger'
-                  ? 'border-danger/40 bg-danger/10'
-                  : 'border-[var(--border-subtle)] bg-deep'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                {puzzle && (
-                  <span
-                    className={`h-3.5 w-3.5 shrink-0 rounded-full border border-white/25 ${
-                      puzzle.playerColor === 'w' ? 'bg-[#f2f1e8]' : 'bg-[#22201d]'
-                    }`}
-                  />
-                )}
-                <span className={`text-sm font-bold ${statusToneClass}`}>{status.text}</span>
-              </div>
-              {ratingDelta !== null && ratingDelta !== 0 && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-extrabold font-mono tabular-nums ${
-                    ratingDelta > 0 ? 'bg-accent/20 text-accent' : 'bg-danger/20 text-danger'
-                  }`}
-                >
-                  {ratingDelta > 0 ? `+${ratingDelta}` : ratingDelta}
-                </span>
-              )}
-            </div>
-          </div>
+          <PuzzleStatusBanner
+            puzzle={puzzle}
+            status={status}
+            ratingDelta={ratingDelta}
+            variant="desktop"
+          />
 
           {/* Puzzle Metadata */}
           {puzzle && (
-            <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-deep/70 p-3 space-y-2">
+            <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-deep/70 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-ink-muted">Rating do puzzle</span>
                 <span className="font-mono font-bold text-ink tabular-nums">{puzzle.rating}</span>
@@ -463,29 +393,15 @@ export function PuzzleWorkspace({
 
           {/* Post-Puzzle Move Navigation */}
           {isFinished && session.historyFens.length > 1 && (
-            <div className="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-2 py-1.5">
-              <button
-                type="button"
-                onClick={onStepBack}
-                disabled={!canStepBack}
-                className="flex min-h-[36px] items-center gap-1 rounded-[var(--radius-sm)] px-2.5 text-xs font-semibold text-ink-secondary hover:bg-elevated hover:text-ink disabled:opacity-35"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span>Anterior</span>
-              </button>
-              <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {session.viewPly}/{session.historyFens.length - 1}
-              </span>
-              <button
-                type="button"
-                onClick={onStepForward}
-                disabled={!canStepForward}
-                className="flex min-h-[36px] items-center gap-1 rounded-[var(--radius-sm)] px-2.5 text-xs font-semibold text-ink-secondary hover:bg-elevated hover:text-ink disabled:opacity-35"
-              >
-                <span>Próximo</span>
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
+            <MoveNavControls
+              viewPly={session.viewPly}
+              totalPlies={totalPlies}
+              canStepBack={canStepBack}
+              canStepForward={canStepForward}
+              onStepBack={onStepBack}
+              onStepForward={onStepForward}
+              variant="desktop"
+            />
           )}
 
           {/* Post-Puzzle Stockfish 19 Analysis */}
@@ -515,13 +431,15 @@ export function PuzzleWorkspace({
               </button>
 
               {stockfish.isActive && (
-                <AnalysisPanel
-                  status={stockfish.status}
-                  evaluation={stockfish.evaluation}
-                  error={stockfish.error}
-                  onRetry={stockfish.retry}
-                  variant="desktop"
-                />
+                <Suspense fallback={analysisFallback}>
+                  <AnalysisPanel
+                    status={stockfish.status}
+                    evaluation={stockfish.evaluation}
+                    error={stockfish.error}
+                    onRetry={stockfish.retry}
+                    variant="desktop"
+                  />
+                </Suspense>
               )}
             </div>
           )}
@@ -535,7 +453,7 @@ export function PuzzleWorkspace({
                   <span
                     key={`${item.id}-${idx}`}
                     title={`Puzzle ${item.rating}`}
-                    className={`flex h-6 w-6 items-center justify-center rounded-[6px] text-white ${
+                    className={`flex h-6 w-6 items-center justify-center rounded-[6px] ${
                       item.solved ? 'bg-accent/25 text-accent' : 'bg-danger/25 text-danger'
                     }`}
                   >
@@ -548,76 +466,32 @@ export function PuzzleWorkspace({
         </div>
 
         {/* Bottom Panel Controls */}
-        <div className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
+        <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
           {autoAdvanceActive && (
-            <div className="flex items-center gap-2 rounded-[var(--radius-sm)] bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-deep">
-                <div
-                  className="h-full bg-accent"
-                  style={{
-                    width: '100%',
-                    animation: `pchess-shrink ${autoAdvanceDurationMs}ms linear forwards`,
-                  }}
-                />
-              </div>
-              {onCancelAutoAdvance && (
-                <button
-                  type="button"
-                  onClick={onCancelAutoAdvance}
-                  className="flex items-center gap-1 text-ink hover:text-accent"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>Cancelar</span>
-                </button>
-              )}
-            </div>
+            <AutoAdvanceBar
+              durationMs={autoAdvanceDurationMs}
+              onCancel={onCancelAutoAdvance}
+              variant="desktop"
+            />
           )}
 
-          {!hideHintAndSolution && !isFinished && (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={onHint}
-                disabled={!interactive}
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-3 text-xs font-bold text-ink hover:bg-elevated disabled:opacity-40"
-              >
-                <Lightbulb className="h-4 w-4 text-warn" />
-                <span>{session.hintLevel === 1 ? 'Mostrar lance' : 'Dica'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onRevealSolution}
-                disabled={!puzzle || loading}
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-3 text-xs font-bold text-ink-secondary hover:bg-elevated hover:text-ink disabled:opacity-40"
-              >
-                <Eye className="h-4 w-4" />
-                <span>Ver solução</span>
-              </button>
-            </div>
-          )}
-
-          {(isWrong || isFinished) && (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onRetry}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-deep px-3 text-xs font-bold text-ink hover:bg-elevated"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>Tentar novamente</span>
-              </button>
-              {showNextButton && (
-                <button
-                  type="button"
-                  onClick={onNext}
-                  className="flex min-h-[44px] flex-[1.2] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] bg-accent px-3 text-sm font-extrabold text-[#171614] hover:opacity-95"
-                >
-                  <span>{nextLabel}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          )}
+          <PuzzleActionBar
+            variant="desktop"
+            hasPuzzle={Boolean(puzzle)}
+            loading={loading}
+            interactive={interactive}
+            isFinished={isFinished}
+            isWrong={isWrong}
+            hintLevel={session.hintLevel}
+            hideHintAndSolution={hideHintAndSolution}
+            allowRetry={allowRetry}
+            showNextButton={showNextButton}
+            nextLabel={nextLabel}
+            onHint={onHint}
+            onRevealSolution={onRevealSolution}
+            onRetry={onRetry}
+            onNext={onNext}
+          />
 
           {autoAdvanceToggle && (
             <button

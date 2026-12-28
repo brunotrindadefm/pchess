@@ -6,7 +6,6 @@ export {
   parseUciMove,
   scoreToWhitePercent,
   uciPvToSan,
-  uciPvToSanMoves,
   type EvalScoreInput,
   type ParsedBestMove,
   type ParsedInfoLine,

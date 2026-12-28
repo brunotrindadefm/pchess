@@ -18,7 +18,7 @@
     "etl:verify": "node scripts/etl/verify-dataset.mjs --dir public/data"
   },
   "dependencies": {
-    "@vercel/functions": "^4.0.7",
+    "@vercel/functions": "^4.0.8",
     "chess.js": "^1.4.0",
     "lucide-react": "^1.96.0",
     "pg": "^8.23.1",

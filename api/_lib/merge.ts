@@ -11,6 +11,7 @@ import type { DbTx } from './db';
 
 export const MAX_SYNC_BATCH_SIZE = 500;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 minutes clock skew tolerance
+export const MAX_REVIEW_HORIZON_MS = 365 * 24 * 60 * 60 * 1000; // 365 days ahead
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{3,8}$/i;
 export const DEFAULT_DATASET_VERSION = '2026-04-v1';
 
@@ -125,6 +126,32 @@ function normalizeTimestamp(value: unknown, fallback: number): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return fallback;
   return Math.min(Math.floor(num), fallback + MAX_FUTURE_SKEW_MS);
+}
+
+function normalizeFutureTimestamp(
+  value: unknown,
+  fallback: number,
+  maxAheadMs: number = MAX_REVIEW_HORIZON_MS,
+): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.min(Math.floor(num), fallback + maxAheadMs);
+}
+
+export function validateCombinedBatchSize(
+  rawSeen: unknown,
+  rawMistakes: unknown,
+): { ok: true } | { ok: false; error: string } {
+  const seenCount = Array.isArray(rawSeen) ? rawSeen.length : 0;
+  const mistakesCount = Array.isArray(rawMistakes) ? rawMistakes.length : 0;
+  if (seenCount + mistakesCount > MAX_SYNC_BATCH_SIZE) {
+    return {
+      ok: false,
+      error: `Limite excedido: máximo de ${MAX_SYNC_BATCH_SIZE} itens combinados (seen + mistakes) por requisição.`,
+    };
+  }
+  return { ok: true };
 }
 
 function normalizeCursorMap(raw: unknown): Record<string, number> {
@@ -370,7 +397,11 @@ export function validateMistakesBatch(
     const failCount = Math.max(1, normalizeNonNegInt(obj.failCount, 1));
     const successStreak = normalizeNonNegInt(obj.successStreak, 0);
     const mastered = Boolean(obj.mastered);
-    const nextReviewAt = normalizeTimestamp(obj.nextReviewAt, fallbackNow);
+    const nextReviewAt = normalizeFutureTimestamp(
+      obj.nextReviewAt,
+      fallbackNow,
+      MAX_REVIEW_HORIZON_MS,
+    );
     const lastFailedAt = normalizeTimestamp(obj.lastFailedAt, fallbackNow);
     const updatedAt = normalizeTimestamp(obj.updatedAt, fallbackNow);
     const themes = normalizeThemesArray(obj.themes);
@@ -607,6 +638,7 @@ export async function batchUpsertSeen(
   tx: DbTx,
   userId: string,
   seen: SeenDelta[],
+  serverNow: number,
 ): Promise<void> {
   if (seen.length === 0) return;
 
@@ -615,8 +647,8 @@ export async function batchUpsertSeen(
   const updatedAts = seen.map((s) => s.updatedAt);
 
   await tx.query(
-    `INSERT INTO seen_puzzles (user_id, puzzle_id, status, updated_at)
-     SELECT $1, puzzle_id, status, updated_at
+    `INSERT INTO seen_puzzles (user_id, puzzle_id, status, updated_at, server_updated_at)
+     SELECT $1, puzzle_id, status, updated_at, $5
      FROM UNNEST($2::text[], $3::text[], $4::bigint[]) AS t(puzzle_id, status, updated_at)
      ON CONFLICT (user_id, puzzle_id) DO UPDATE SET
        status = CASE
@@ -624,8 +656,18 @@ export async function batchUpsertSeen(
          WHEN EXCLUDED.updated_at = seen_puzzles.updated_at AND EXCLUDED.status = 'solved' THEN 'solved'
          ELSE seen_puzzles.status
        END,
-       updated_at = GREATEST(seen_puzzles.updated_at, EXCLUDED.updated_at)`,
-    [userId, puzzleIds, statuses, updatedAts],
+       updated_at = GREATEST(seen_puzzles.updated_at, EXCLUDED.updated_at),
+       server_updated_at = CASE
+         WHEN EXCLUDED.updated_at > seen_puzzles.updated_at
+           OR (
+             EXCLUDED.updated_at = seen_puzzles.updated_at
+             AND EXCLUDED.status = 'solved'
+             AND seen_puzzles.status <> 'solved'
+           )
+         THEN $5
+         ELSE seen_puzzles.server_updated_at
+       END`,
+    [userId, puzzleIds, statuses, updatedAts, serverNow],
   );
 }
 
@@ -633,6 +675,7 @@ export async function batchUpsertMistakes(
   tx: DbTx,
   userId: string,
   mistakes: MistakeEntry[],
+  serverNow: number,
 ): Promise<void> {
   if (mistakes.length === 0) return;
 
@@ -652,12 +695,12 @@ export async function batchUpsertMistakes(
     `INSERT INTO mistake_queue (
        user_id, puzzle_id, bucket_key, puzzle_rating, themes,
        fail_count, success_streak, box, mastered,
-       next_review_at, last_failed_at, updated_at
+       next_review_at, last_failed_at, updated_at, server_updated_at
      )
      SELECT
        $1, puzzle_id, bucket_key, puzzle_rating, themes,
        fail_count, success_streak, box, mastered,
-       next_review_at, last_failed_at, updated_at
+       next_review_at, last_failed_at, updated_at, $13
      FROM UNNEST(
        $2::text[], $3::text[], $4::int[], $5::jsonb[],
        $6::int[], $7::int[], $8::smallint[], $9::boolean[],
@@ -668,16 +711,23 @@ export async function batchUpsertMistakes(
        next_review_at, last_failed_at, updated_at
      )
      ON CONFLICT (user_id, puzzle_id) DO UPDATE SET
-       bucket_key     = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.bucket_key ELSE mistake_queue.bucket_key END,
-       puzzle_rating  = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.puzzle_rating ELSE mistake_queue.puzzle_rating END,
-       themes         = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.themes ELSE mistake_queue.themes END,
-       fail_count     = GREATEST(mistake_queue.fail_count, EXCLUDED.fail_count),
-       success_streak = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.success_streak ELSE mistake_queue.success_streak END,
-       box            = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.box ELSE mistake_queue.box END,
-       mastered       = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.mastered ELSE mistake_queue.mastered END,
-       next_review_at = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.next_review_at ELSE mistake_queue.next_review_at END,
-       last_failed_at = GREATEST(mistake_queue.last_failed_at, EXCLUDED.last_failed_at),
-       updated_at     = GREATEST(mistake_queue.updated_at, EXCLUDED.updated_at)`,
+       bucket_key        = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.bucket_key ELSE mistake_queue.bucket_key END,
+       puzzle_rating     = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.puzzle_rating ELSE mistake_queue.puzzle_rating END,
+       themes            = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.themes ELSE mistake_queue.themes END,
+       fail_count        = GREATEST(mistake_queue.fail_count, EXCLUDED.fail_count),
+       success_streak    = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.success_streak ELSE mistake_queue.success_streak END,
+       box               = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.box ELSE mistake_queue.box END,
+       mastered          = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.mastered ELSE mistake_queue.mastered END,
+       next_review_at    = CASE WHEN EXCLUDED.updated_at >= mistake_queue.updated_at THEN EXCLUDED.next_review_at ELSE mistake_queue.next_review_at END,
+       last_failed_at    = GREATEST(mistake_queue.last_failed_at, EXCLUDED.last_failed_at),
+       updated_at        = GREATEST(mistake_queue.updated_at, EXCLUDED.updated_at),
+       server_updated_at = CASE
+         WHEN EXCLUDED.updated_at >= mistake_queue.updated_at
+           OR EXCLUDED.fail_count > mistake_queue.fail_count
+           OR EXCLUDED.last_failed_at > mistake_queue.last_failed_at
+         THEN $13
+         ELSE mistake_queue.server_updated_at
+       END`,
     [
       userId,
       puzzleIds,
@@ -691,6 +741,7 @@ export async function batchUpsertMistakes(
       nextReviewAts,
       lastFailedAts,
       updatedAts,
+      serverNow,
     ],
   );
 }

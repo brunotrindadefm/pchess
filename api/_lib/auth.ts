@@ -13,7 +13,22 @@ export const SESSION_SHORT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MAX_REQUEST_BODY_BYTES = 512 * 1024; // 512 KB
 
 const SCRYPT_KEYLEN = 64;
-const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
+const SCRYPT_MAXMEM = 64 * 1024 * 1024; // 64 MiB
+const SCRYPT_DEFAULT_PARAMS = { N: 32768, r: 8, p: 1 } as const;
+const SCRYPT_LEGACY_PARAMS = { N: 16384, r: 8, p: 1 } as const;
+
+const SCRYPT_MIN_N = 16384;
+const SCRYPT_MAX_N = 65536;
+const SCRYPT_MIN_R = 1;
+const SCRYPT_MAX_R = 16;
+const SCRYPT_MIN_P = 1;
+const SCRYPT_MAX_P = 4;
+
+interface ScryptParams {
+  N: number;
+  r: number;
+  p: number;
+}
 
 const AVATAR_PALETTE = [
   '#81b64c',
@@ -26,20 +41,36 @@ const AVATAR_PALETTE = [
   '#8b7d6b',
 ] as const;
 
-function deriveScrypt(password: string, saltHex: string): Promise<Buffer> {
+function deriveScrypt(password: string, saltHex: string, params: ScryptParams): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scryptCallback(password, saltHex, SCRYPT_KEYLEN, SCRYPT_OPTIONS, (err, derivedKey) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve(derivedKey);
-    });
+    scryptCallback(
+      password,
+      saltHex,
+      SCRYPT_KEYLEN,
+      { N: params.N, r: params.r, p: params.p, maxmem: SCRYPT_MAXMEM },
+      (err, derivedKey) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(derivedKey);
+      },
+    );
   });
 }
 
-export function normalizeNickname(nickname: string): string {
-  return nickname.trim().toLowerCase();
+function parseStrictPositiveInt(raw: string): number | null {
+  if (!/^[1-9]\d{0,7}$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+function isValidScryptParams(N: number, r: number, p: number): boolean {
+  if (N < SCRYPT_MIN_N || N > SCRYPT_MAX_N || (N & (N - 1)) !== 0) return false;
+  if (r < SCRYPT_MIN_R || r > SCRYPT_MAX_R) return false;
+  if (p < SCRYPT_MIN_P || p > SCRYPT_MAX_P) return false;
+  // OpenSSL scrypt memory requirement: 128 * r * (N + p + 2) bytes.
+  return 128 * r * (N + p + 2) <= SCRYPT_MAXMEM;
 }
 
 export function validateNickname(raw: unknown): { ok: true; nickname: string; nicknameNorm: string } | { ok: false; error: string } {
@@ -78,8 +109,9 @@ export async function hashPassword(password: string): Promise<string> {
     throw new Error('Password length out of allowed range.');
   }
   const saltHex = randomBytes(16).toString('hex');
-  const derived = await deriveScrypt(password, saltHex);
-  return `scrypt$${saltHex}$${derived.toString('hex')}`;
+  const { N, r, p } = SCRYPT_DEFAULT_PARAMS;
+  const derived = await deriveScrypt(password, saltHex, { N, r, p });
+  return `scrypt$${N}$${r}$${p}$${saltHex}$${derived.toString('hex')}`;
 }
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
@@ -87,18 +119,52 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     return false;
   }
   const parts = storedHash.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') {
+  if (parts[0] !== 'scrypt') {
     return false;
   }
-  const [, saltHex, hashHex] = parts;
-  if (!saltHex || !hashHex || !/^[0-9a-f]+$/i.test(saltHex) || !/^[0-9a-f]+$/i.test(hashHex)) {
+
+  let params: ScryptParams;
+  let saltHex: string;
+  let hashHex: string;
+
+  if (parts.length === 3) {
+    // Legacy format: scrypt$saltHex$hashHex (N=16384, r=8, p=1)
+    params = SCRYPT_LEGACY_PARAMS;
+    saltHex = parts[1];
+    hashHex = parts[2];
+  } else if (parts.length === 6) {
+    // Versioned format: scrypt$N$r$p$saltHex$hashHex
+    const N = parseStrictPositiveInt(parts[1]);
+    const r = parseStrictPositiveInt(parts[2]);
+    const p = parseStrictPositiveInt(parts[3]);
+    if (N === null || r === null || p === null || !isValidScryptParams(N, r, p)) {
+      return false;
+    }
+    params = { N, r, p };
+    saltHex = parts[4];
+    hashHex = parts[5];
+  } else {
     return false;
   }
+
+  if (
+    !saltHex ||
+    !hashHex ||
+    saltHex.length < 16 ||
+    saltHex.length > 128 ||
+    saltHex.length % 2 !== 0 ||
+    hashHex.length !== SCRYPT_KEYLEN * 2 ||
+    !/^[0-9a-f]+$/i.test(saltHex) ||
+    !/^[0-9a-f]+$/i.test(hashHex)
+  ) {
+    return false;
+  }
+
   const expected = Buffer.from(hashHex, 'hex');
   if (expected.length !== SCRYPT_KEYLEN) {
     return false;
   }
-  const actual = await deriveScrypt(password, saltHex);
+  const actual = await deriveScrypt(password, saltHex, params);
   if (actual.length !== expected.length) {
     return false;
   }
@@ -192,13 +258,32 @@ export function parseSessionTokenFromRequest(req: Request): string | null {
 }
 
 export function extractClientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first.slice(0, 64);
+  const vercelForwarded = req.headers.get('x-vercel-forwarded-for');
+  if (vercelForwarded) {
+    const parts = vercelForwarded
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const ip = parts[0];
+    if (ip) return ip.slice(0, 64);
   }
+
   const realIp = req.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp.slice(0, 64);
+
+  const cfConnectingIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfConnectingIp) return cfConnectingIp.slice(0, 64);
+
+  const forwarded = req.headers.get('x-forwarded-for');
+  if (forwarded) {
+    const parts = forwarded
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost.slice(0, 64);
+  }
+
   return 'unknown';
 }
 

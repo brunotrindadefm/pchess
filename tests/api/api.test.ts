@@ -1,10 +1,24 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { scrypt as scryptCallback } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleApiRequest } from '../../api/index';
+import { extractClientIp, hashPassword, verifyPassword } from '../../api/_lib/auth';
 import {
+  buildPgPoolConfig,
   createMemoryTestDb,
   type DbClient,
+  type DbTx,
+  ensureSchema,
+  isReadOnlyQuery,
   setDbOverrideForTests,
 } from '../../api/_lib/db';
+import { MAX_REVIEW_HORIZON_MS } from '../../api/_lib/merge';
+import {
+  pruneStaleAuthAttempts,
+  RATE_LIMIT_WINDOW_MS,
+} from '../../api/_lib/rate-limit';
 import type {
   AuthResponse,
   SeenDelta,
@@ -444,6 +458,10 @@ describe('pchess API (PGlite integration)', () => {
       }),
     );
     expect(pushA.status).toBe(200);
+    const pushAData = (await pushA.json()) as SyncPullResponse;
+
+    // Ensure pushB receives a strictly newer server_updated_at watermark than pushA
+    await new Promise((r) => setTimeout(r, 10));
 
     // Device B pushes concurrent offline progress with different cursors, records, and newer glicko
     const deviceBProfile = createSampleProfile({
@@ -533,13 +551,13 @@ describe('pchess API (PGlite integration)', () => {
     expect(mistakeMap.get('shared_m')?.failCount).toBe(3); // GREATEST preserved!
     expect(mistakeMap.get('shared_m')?.lastFailedAt).toBe(baseTime + 1000); // GREATEST preserved!
 
-    // Pull with since watermark returns only newer items
+    // Pull with pushA's serverTime watermark returns only rows written/updated after pushA
     const pullDelta = await handleApiRequest(
-      makeRequest(`/api/sync/pull?since=${baseTime + 1500}`, { cookie }),
+      makeRequest(`/api/sync/pull?since=${pushAData.serverTime}`, { cookie }),
     );
     expect(pullDelta.status).toBe(200);
     const delta = (await pullDelta.json()) as SyncPullResponse;
-    expect(delta.seen.map((s) => s.puzzleId)).toEqual(['only_b']);
+    expect(delta.seen.map((s) => s.puzzleId).sort()).toEqual(['only_b', 'shared_1']);
     expect(delta.mistakes.map((m) => m.puzzleId).sort()).toEqual(['only_b_m', 'shared_m']);
   });
 
@@ -658,11 +676,11 @@ describe('pchess API (PGlite integration)', () => {
     expect(badSinceRes.status).toBe(400);
   });
 
-  it('clears failed login counter after a successful login', async () => {
+  it('clears nickname failure counter after successful login without clearing IP counter', async () => {
     await handleApiRequest(
       makeRequest('/api/auth/register', {
         body: { nickname: 'ResetUser', password: 'good-password' },
-        headers: { 'x-forwarded-for': '203.0.113.50' },
+        headers: { 'x-vercel-forwarded-for': '203.0.113.50' },
       }),
     );
 
@@ -670,7 +688,7 @@ describe('pchess API (PGlite integration)', () => {
       const bad = await handleApiRequest(
         makeRequest('/api/auth/login', {
           body: { nickname: 'ResetUser', password: 'wrong-password' },
-          headers: { 'x-forwarded-for': '203.0.113.50' },
+          headers: { 'x-vercel-forwarded-for': '203.0.113.50' },
         }),
       );
       expect(bad.status).toBe(401);
@@ -679,28 +697,47 @@ describe('pchess API (PGlite integration)', () => {
     const ok = await handleApiRequest(
       makeRequest('/api/auth/login', {
         body: { nickname: 'ResetUser', password: 'good-password' },
-        headers: { 'x-forwarded-for': '203.0.113.50' },
+        headers: { 'x-vercel-forwarded-for': '203.0.113.50' },
       }),
     );
     expect(ok.status).toBe(200);
 
-    // After reset, another 6 wrong attempts should still be 401 (not 429)
+    // Nickname counter was cleared: 6 wrong attempts from a different IP still get 401 (not 429)
     for (let i = 0; i < 6; i += 1) {
       const bad = await handleApiRequest(
         makeRequest('/api/auth/login', {
           body: { nickname: 'ResetUser', password: 'wrong-password' },
-          headers: { 'x-forwarded-for': '203.0.113.50' },
+          headers: { 'x-vercel-forwarded-for': '203.0.113.51' },
         }),
       );
       expect(bad.status).toBe(401);
     }
+
+    // Original IP counter was NOT cleared: 2 more failures from 203.0.113.50 reach 8 and lock the IP
+    for (let i = 0; i < 2; i += 1) {
+      const bad = await handleApiRequest(
+        makeRequest('/api/auth/login', {
+          body: { nickname: 'ResetUser', password: 'wrong-password' },
+          headers: { 'x-vercel-forwarded-for': '203.0.113.50' },
+        }),
+      );
+      expect(bad.status).toBe(401);
+    }
+    const locked = await handleApiRequest(
+      makeRequest('/api/auth/login', {
+        body: { nickname: 'ResetUser', password: 'good-password' },
+        headers: { 'x-vercel-forwarded-for': '203.0.113.50' },
+      }),
+    );
+    expect(locked.status).toBe(429);
   });
 
-  it('fails fast with 500 when VERCEL is set without DATABASE_URL or POSTGRES_URL', async () => {
+  it('fails fast with generic 500 when VERCEL is set without DATABASE_URL or POSTGRES_URL', async () => {
     setDbOverrideForTests(null);
     const prevVercel = process.env.VERCEL;
     const prevDbUrl = process.env.DATABASE_URL;
     const prevPgUrl = process.env.POSTGRES_URL;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       process.env.VERCEL = '1';
       delete process.env.DATABASE_URL;
@@ -709,8 +746,12 @@ describe('pchess API (PGlite integration)', () => {
       const res = await handleApiRequest(makeRequest('/api/health'));
       expect(res.status).toBe(500);
       const body = (await res.json()) as { error: string };
-      expect(body.error).toContain('Database not configured on Vercel');
+      expect(body.error).toBe('Serviço temporariamente indisponível.');
+      expect(body.error).not.toContain('Vercel');
+      expect(body.error).not.toContain('Database not configured');
+      expect(errorSpy).toHaveBeenCalled();
     } finally {
+      errorSpy.mockRestore();
       if (prevVercel === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = prevVercel;
       if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
@@ -719,5 +760,605 @@ describe('pchess API (PGlite integration)', () => {
       else process.env.POSTGRES_URL = prevPgUrl;
       setDbOverrideForTests(activeDb);
     }
+  });
+
+  it('H1: preserves Leitner 21-day nextReviewAt across push/pull and caps distant future (> 365 days)', async () => {
+    const reg = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'LeitnerUser', password: 'password-123' },
+      }),
+    );
+    const cookie = extractCookiePair(reg);
+    const regData = (await reg.json()) as AuthResponse;
+
+    const now = Date.now();
+    const twentyOneDaysMs = 21 * 24 * 60 * 60 * 1000;
+    const expectedNextReview = now + twentyOneDaysMs;
+    const absurdFuture = now + 5000 * 24 * 60 * 60 * 1000;
+
+    const pushRes = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: regData.profile,
+          seen: [],
+          mistakes: [
+            createSampleMistake({
+              puzzleId: 'm_leitner_21d',
+              box: 4,
+              successStreak: 4,
+              nextReviewAt: expectedNextReview,
+              lastFailedAt: now - 10_000,
+              updatedAt: now,
+            }),
+            createSampleMistake({
+              puzzleId: 'm_absurd_future',
+              box: 3,
+              successStreak: 3,
+              nextReviewAt: absurdFuture,
+              lastFailedAt: absurdFuture,
+              updatedAt: absurdFuture,
+            }),
+          ],
+          clientSyncAt: now,
+        },
+      }),
+    );
+    expect(pushRes.status).toBe(200);
+    const pushed = (await pushRes.json()) as SyncPullResponse;
+
+    const pullRes = await handleApiRequest(makeRequest('/api/sync/pull?since=0', { cookie }));
+    expect(pullRes.status).toBe(200);
+    const pulled = (await pullRes.json()) as SyncPullResponse;
+
+    const byId = new Map(pulled.mistakes.map((m) => [m.puzzleId, m]));
+    expect(byId.get('m_leitner_21d')?.nextReviewAt).toBe(expectedNextReview);
+
+    const capped = byId.get('m_absurd_future');
+    expect(capped).toBeDefined();
+    expect(capped!.nextReviewAt).toBeLessThanOrEqual(pushed.serverTime + MAX_REVIEW_HORIZON_MS);
+    expect(capped!.nextReviewAt).toBeGreaterThan(pushed.serverTime + 360 * 24 * 60 * 60 * 1000);
+    // Past/event timestamps remain capped to +5 minutes future skew
+    expect(capped!.updatedAt).toBeLessThanOrEqual(pushed.serverTime + 5 * 60 * 1000);
+    expect(capped!.lastFailedAt).toBeLessThanOrEqual(pushed.serverTime + 5 * 60 * 1000);
+  });
+
+  it('H5 (Clock Skew): Device B pulling with since=tBeforePush receives rows pushed with client clocks 60s behind', async () => {
+    const reg = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'SkewUser', password: 'password-123' },
+      }),
+    );
+    const cookie = extractCookiePair(reg);
+    const regData = (await reg.json()) as AuthResponse;
+
+    const tBeforePush = regData.serverTime;
+    await new Promise((r) => setTimeout(r, 10));
+
+    const skewedClientTs = Date.now() - 60_000; // Device A clock is 60s in the past
+    const pushRes = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: {
+            ...regData.profile,
+            updatedAt: skewedClientTs,
+          },
+          seen: [{ puzzleId: 'skew_seen_1', status: 'solved', updatedAt: skewedClientTs }],
+          mistakes: [
+            createSampleMistake({
+              puzzleId: 'skew_mistake_1',
+              lastFailedAt: skewedClientTs,
+              updatedAt: skewedClientTs,
+              nextReviewAt: skewedClientTs + 86_400_000,
+            }),
+          ],
+          clientSyncAt: skewedClientTs,
+        },
+      }),
+    );
+    expect(pushRes.status).toBe(200);
+
+    // Device B pulls since tBeforePush -> must still receive both rows via server_updated_at
+    const pullRes = await handleApiRequest(
+      makeRequest(`/api/sync/pull?since=${tBeforePush}`, { cookie }),
+    );
+    expect(pullRes.status).toBe(200);
+    const pulled = (await pullRes.json()) as SyncPullResponse;
+
+    expect(pulled.seen).toEqual([
+      { puzzleId: 'skew_seen_1', status: 'solved', updatedAt: skewedClientTs },
+    ]);
+    expect(pulled.mistakes.map((m) => m.puzzleId)).toEqual(['skew_mistake_1']);
+    expect(pulled.mistakes[0].updatedAt).toBe(skewedClientTs);
+  });
+
+  it('H5 (Delta Push Response): POST /api/sync/push with since returns only rows with server_updated_at > since', async () => {
+    const reg = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'DeltaPushUser', password: 'password-123' },
+      }),
+    );
+    const cookie = extractCookiePair(reg);
+    const regData = (await reg.json()) as AuthResponse;
+
+    const t1 = Date.now();
+    const push1 = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: regData.profile,
+          seen: [{ puzzleId: 'old_seen', status: 'solved', updatedAt: t1 }],
+          mistakes: [createSampleMistake({ puzzleId: 'old_mistake', updatedAt: t1 })],
+          clientSyncAt: t1,
+        },
+      }),
+    );
+    expect(push1.status).toBe(200);
+    const push1Data = (await push1.json()) as SyncPullResponse;
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    const t2 = Date.now();
+    const push2 = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: { ...push1Data.profile, updatedAt: t2 },
+          seen: [{ puzzleId: 'new_seen', status: 'failed', updatedAt: t2 }],
+          mistakes: [createSampleMistake({ puzzleId: 'new_mistake', updatedAt: t2 })],
+          since: push1Data.serverTime,
+          clientSyncAt: t2,
+        },
+      }),
+    );
+    expect(push2.status).toBe(200);
+    const push2Data = (await push2.json()) as SyncPullResponse;
+    expect(push2Data.seen.map((s) => s.puzzleId)).toEqual(['new_seen']);
+    expect(push2Data.mistakes.map((m) => m.puzzleId)).toEqual(['new_mistake']);
+
+    // Backward compatibility: omitting since returns full rows
+    const pushFull = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: push2Data.profile,
+          seen: [],
+          mistakes: [],
+          clientSyncAt: Date.now(),
+        },
+      }),
+    );
+    expect(pushFull.status).toBe(200);
+    const pushFullData = (await pushFull.json()) as SyncPullResponse;
+    expect(pushFullData.seen.map((s) => s.puzzleId).sort()).toEqual(['new_seen', 'old_seen']);
+    expect(pushFullData.mistakes.map((m) => m.puzzleId).sort()).toEqual([
+      'new_mistake',
+      'old_mistake',
+    ]);
+
+    // Invalid since in push body -> 400
+    const badSincePush = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: push2Data.profile,
+          seen: [],
+          mistakes: [],
+          since: -1,
+          clientSyncAt: Date.now(),
+        },
+      }),
+    );
+    expect(badSincePush.status).toBe(400);
+  });
+
+  it('H5 (Zero-downtime Migration): backfills server_updated_at on legacy tables without the column', async () => {
+    const rawPg = await PGlite.create();
+    const legacyClient: DbClient = {
+      kind: 'pglite',
+      async query<T = Record<string, unknown>>(sql: string, params?: unknown[]) {
+        const result = await rawPg.query<T>(sql, params);
+        return { rows: result.rows };
+      },
+      async transaction<T>(fn: (tx: DbTx) => Promise<T>): Promise<T> {
+        return rawPg.transaction(async (rawTx) =>
+          fn({
+            async query<R = Record<string, unknown>>(sql: string, params?: unknown[]) {
+              const result = await rawTx.query<R>(sql, params);
+              return { rows: result.rows };
+            },
+          }),
+        );
+      },
+      async close() {
+        await rawPg.close();
+      },
+    };
+
+    try {
+      await legacyClient.query(`
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          nickname TEXT NOT NULL,
+          nickname_norm TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          created_at BIGINT NOT NULL
+        )
+      `);
+      await legacyClient.query(`
+        CREATE TABLE seen_puzzles (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          puzzle_id TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('solved', 'failed')),
+          updated_at BIGINT NOT NULL,
+          PRIMARY KEY (user_id, puzzle_id)
+        )
+      `);
+      await legacyClient.query(`
+        CREATE TABLE mistake_queue (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          puzzle_id TEXT NOT NULL,
+          bucket_key TEXT NOT NULL,
+          puzzle_rating INTEGER NOT NULL,
+          themes JSONB NOT NULL DEFAULT '[]'::jsonb,
+          fail_count INTEGER NOT NULL DEFAULT 1,
+          success_streak INTEGER NOT NULL DEFAULT 0,
+          box SMALLINT NOT NULL DEFAULT 0 CHECK (box BETWEEN 0 AND 4),
+          mastered BOOLEAN NOT NULL DEFAULT FALSE,
+          next_review_at BIGINT NOT NULL,
+          last_failed_at BIGINT NOT NULL,
+          updated_at BIGINT NOT NULL,
+          PRIMARY KEY (user_id, puzzle_id)
+        )
+      `);
+
+      const legacyTs = 1_710_000_000_000;
+      await legacyClient.query(
+        `INSERT INTO users (id, nickname, nickname_norm, password_hash, created_at)
+         VALUES ('u1', 'Legacy', 'legacy', 'scrypt$00$00', $1)`,
+        [legacyTs],
+      );
+      await legacyClient.query(
+        `INSERT INTO seen_puzzles (user_id, puzzle_id, status, updated_at)
+         VALUES ('u1', 'p_legacy', 'solved', $1)`,
+        [legacyTs],
+      );
+      await legacyClient.query(
+        `INSERT INTO mistake_queue (
+           user_id, puzzle_id, bucket_key, puzzle_rating, themes,
+           fail_count, success_streak, box, mastered,
+           next_review_at, last_failed_at, updated_at
+         ) VALUES ('u1', 'm_legacy', 'r_1200', 1200, '[]'::jsonb, 1, 0, 0, FALSE, $1, $1, $1)`,
+        [legacyTs],
+      );
+
+      await ensureSchema(legacyClient);
+      // Calling ensureSchema again is idempotent
+      await ensureSchema(legacyClient);
+
+      const seenRow = await legacyClient.query<{ server_updated_at: number | string }>(
+        `SELECT server_updated_at FROM seen_puzzles WHERE user_id = 'u1' AND puzzle_id = 'p_legacy'`,
+      );
+      const mistakeRow = await legacyClient.query<{ server_updated_at: number | string }>(
+        `SELECT server_updated_at FROM mistake_queue WHERE user_id = 'u1' AND puzzle_id = 'm_legacy'`,
+      );
+      expect(Number(seenRow.rows[0].server_updated_at)).toBe(legacyTs);
+      expect(Number(mistakeRow.rows[0].server_updated_at)).toBe(legacyTs);
+    } finally {
+      await legacyClient.close?.();
+    }
+  });
+
+  it('H6 (IP Rate Limit): throwaway account login does NOT reset IP failure counter', async () => {
+    const attackerIp = '198.51.100.77';
+
+    // Register target account A and throwaway account B
+    const regA = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'TargetAccount', password: 'target-secret' },
+        headers: { 'x-vercel-forwarded-for': '198.51.100.10' },
+      }),
+    );
+    expect(regA.status).toBe(201);
+
+    const regB = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'ThrowawayAcct', password: 'throwaway-secret' },
+        headers: { 'x-vercel-forwarded-for': '198.51.100.11' },
+      }),
+    );
+    expect(regB.status).toBe(201);
+
+    // 7 failed login attempts from attackerIp against TargetAccount
+    for (let i = 0; i < 7; i += 1) {
+      const fail = await handleApiRequest(
+        makeRequest('/api/auth/login', {
+          body: { nickname: 'TargetAccount', password: `wrong-guess-${i}` },
+          headers: { 'x-vercel-forwarded-for': attackerIp },
+        }),
+      );
+      expect(fail.status).toBe(401);
+    }
+
+    // Attacker logs into their own throwaway account from the same IP to try resetting IP rate limit
+    const throwawayLogin = await handleApiRequest(
+      makeRequest('/api/auth/login', {
+        body: { nickname: 'ThrowawayAcct', password: 'throwaway-secret' },
+        headers: { 'x-vercel-forwarded-for': attackerIp },
+      }),
+    );
+    expect(throwawayLogin.status).toBe(200);
+
+    // 8th failure from attackerIp against TargetAccount locks attackerIp
+    const eighthFail = await handleApiRequest(
+      makeRequest('/api/auth/login', {
+        body: { nickname: 'TargetAccount', password: 'wrong-guess-8' },
+        headers: { 'x-vercel-forwarded-for': attackerIp },
+      }),
+    );
+    expect(eighthFail.status).toBe(401);
+
+    // Next attempt from attackerIp is blocked with HTTP 429
+    const blocked = await handleApiRequest(
+      makeRequest('/api/auth/login', {
+        body: { nickname: 'TargetAccount', password: 'target-secret' },
+        headers: { 'x-vercel-forwarded-for': attackerIp },
+      }),
+    );
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('H6 (Trusted IP Extraction): prefers x-vercel-forwarded-for, x-real-ip, cf-connecting-ip, then rightmost x-forwarded-for', () => {
+    const withVercel = makeRequest('/api/health', {
+      headers: {
+        'x-vercel-forwarded-for': '198.51.100.1',
+        'x-real-ip': '198.51.100.2',
+        'cf-connecting-ip': '198.51.100.3',
+        'x-forwarded-for': '203.0.113.99, 198.51.100.4',
+      },
+    });
+    expect(extractClientIp(withVercel)).toBe('198.51.100.1');
+
+    const withRealIp = makeRequest('/api/health', {
+      headers: {
+        'x-real-ip': '198.51.100.2',
+        'cf-connecting-ip': '198.51.100.3',
+        'x-forwarded-for': '203.0.113.99, 198.51.100.4',
+      },
+    });
+    expect(extractClientIp(withRealIp)).toBe('198.51.100.2');
+
+    const withCf = makeRequest('/api/health', {
+      headers: {
+        'cf-connecting-ip': '198.51.100.3',
+        'x-forwarded-for': '203.0.113.99, 198.51.100.4',
+      },
+    });
+    expect(extractClientIp(withCf)).toBe('198.51.100.3');
+
+    const withSpoofedXff = makeRequest('/api/health', {
+      headers: {
+        'x-forwarded-for': '1.2.3.4, 203.0.113.42',
+      },
+    });
+    expect(extractClientIp(withSpoofedXff)).toBe('203.0.113.42');
+
+    const withSingleXff = makeRequest('/api/health', {
+      headers: {
+        'x-forwarded-for': '203.0.113.55',
+      },
+    });
+    expect(extractClientIp(withSingleXff)).toBe('203.0.113.55');
+
+    const withoutHeaders = makeRequest('/api/health');
+    expect(extractClientIp(withoutHeaders)).toBe('unknown');
+  });
+
+  it('H6 (Versioned Scrypt & Legacy Compat): hashes with scrypt$32768$8$1, verifies legacy 3-part hashes, and rejects DoS parameters', async () => {
+    const newHash = await hashPassword('knight-fork-42');
+    const parts = newHash.split('$');
+    expect(parts).toHaveLength(6);
+    expect(parts.slice(0, 4)).toEqual(['scrypt', '32768', '8', '1']);
+    expect(await verifyPassword('knight-fork-42', newHash)).toBe(true);
+    expect(await verifyPassword('wrong-password', newHash)).toBe(false);
+
+    // Construct a legacy 3-part hash (N=16384, r=8, p=1) and verify backward compatibility
+    const legacySalt = 'aabbccddeeff00112233445566778899';
+    const legacyDerived = await new Promise<Buffer>((resolveHash, rejectHash) => {
+      scryptCallback(
+        'legacy-pin-99',
+        legacySalt,
+        64,
+        { N: 16384, r: 8, p: 1 },
+        (err, key) => {
+          if (err) rejectHash(err);
+          else resolveHash(key);
+        },
+      );
+    });
+    const legacyHash = `scrypt$${legacySalt}$${legacyDerived.toString('hex')}`;
+    expect(await verifyPassword('legacy-pin-99', legacyHash)).toBe(true);
+    expect(await verifyPassword('wrong-legacy', legacyHash)).toBe(false);
+
+    // Reject untrusted DoS / out-of-bounds scrypt parameters cleanly
+    const dummyHex = '00'.repeat(64);
+    expect(await verifyPassword('test-pass', `scrypt$1048576$8$1$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', `scrypt$1024$8$1$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', `scrypt$30000$8$1$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', `scrypt$32768$64$1$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', `scrypt$32768$8$9$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', `scrypt$65536$8$1$${legacySalt}$${dummyHex}`)).toBe(
+      false,
+    );
+    expect(await verifyPassword('test-pass', 'scrypt$bad$format$only$five')).toBe(false);
+  });
+
+  it('H6 (Pruning Hygiene): GET /api/auth/me stays pure read and pruneStaleAuthAttempts removes only expired rows', async () => {
+    const reg = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'PruneCheckUser', password: 'password-123' },
+      }),
+    );
+    const regData = (await reg.json()) as AuthResponse;
+
+    const now = Date.now();
+    // Insert an expired session directly into DB
+    await activeDb!.query(
+      `INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
+       VALUES ('expired_hash_1', $1, $2, $3)`,
+      [regData.user.id, now - 10_000, now - 100_000],
+    );
+
+    // Calling GET /api/auth/me must NOT delete unrelated expired sessions (no write-on-read)
+    const meRes = await handleApiRequest(makeRequest('/api/auth/me'));
+    expect(meRes.status).toBe(200);
+    const remainingExpired = await activeDb!.query<{ token_hash: string }>(
+      `SELECT token_hash FROM sessions WHERE token_hash = 'expired_hash_1'`,
+    );
+    expect(remainingExpired.rows).toHaveLength(1);
+
+    // Seed stale vs active auth_attempts and test pruneStaleAuthAttempts
+    await activeDb!.query(
+      `INSERT INTO auth_attempts (key, attempts, window_start, locked_until)
+       VALUES
+         ('ip:stale', 3, $1, 0),
+         ('ip:locked', 8, $1, $2),
+         ('ip:recent', 2, $3, 0)`,
+      [now - RATE_LIMIT_WINDOW_MS * 3, now + 60_000, now - 1000],
+    );
+
+    await pruneStaleAuthAttempts(activeDb!, now);
+
+    const { rows: attemptRows } = await activeDb!.query<{ key: string }>(
+      'SELECT key FROM auth_attempts ORDER BY key ASC',
+    );
+    expect(attemptRows.map((r) => r.key)).toEqual(['ip:locked', 'ip:recent']);
+  });
+
+  it('Combined Batch Cap: rejects 300 seen + 250 mistakes (550 combined) with 400 on /api/sync/push and /api/auth/register', async () => {
+    const now = Date.now();
+    const seen300: SeenDelta[] = Array.from({ length: 300 }, (_, i) => ({
+      puzzleId: `cap_s_${i}`,
+      status: 'solved',
+      updatedAt: now,
+    }));
+    const mistakes250: MistakeEntry[] = Array.from({ length: 250 }, (_, i) =>
+      createSampleMistake({ puzzleId: `cap_m_${i}`, updatedAt: now }),
+    );
+
+    // Register with 550 combined guest items -> 400
+    const regOversized = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: {
+          nickname: 'CombinedCapReg',
+          password: 'password-123',
+          guestData: {
+            profile: createSampleProfile({ updatedAt: now }),
+            seen: seen300,
+            mistakes: mistakes250,
+          },
+        },
+      }),
+    );
+    expect(regOversized.status).toBe(400);
+
+    // Register cleanly, then test /api/sync/push with 550 combined -> 400
+    const regOk = await handleApiRequest(
+      makeRequest('/api/auth/register', {
+        body: { nickname: 'CombinedCapPush', password: 'password-123' },
+      }),
+    );
+    expect(regOk.status).toBe(201);
+    const cookie = extractCookiePair(regOk);
+    const regData = (await regOk.json()) as AuthResponse;
+
+    const pushOversized = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: regData.profile,
+          seen: seen300,
+          mistakes: mistakes250,
+          clientSyncAt: now,
+        },
+      }),
+    );
+    expect(pushOversized.status).toBe(400);
+
+    // Exact boundary (250 + 250 = 500) succeeds with 200
+    const pushBoundary = await handleApiRequest(
+      makeRequest('/api/sync/push', {
+        cookie,
+        body: {
+          profile: regData.profile,
+          seen: seen300.slice(0, 250),
+          mistakes: mistakes250,
+          clientSyncAt: now,
+        },
+      }),
+    );
+    expect(pushBoundary.status).toBe(200);
+  });
+
+  it('H3: enforces strict Postgres TLS, 8s query/statement timeouts, read-only retry guard, and Vercel security/cache headers', () => {
+    const neonConfig = buildPgPoolConfig(
+      'postgres://user:pass@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require',
+    );
+    expect(neonConfig.ssl).toEqual({ rejectUnauthorized: true });
+    expect(neonConfig.statement_timeout).toBe(8000);
+    expect(neonConfig.query_timeout).toBe(8000);
+
+    const localConfig = buildPgPoolConfig('postgres://user:pass@localhost:5432/pchess');
+    expect(localConfig.ssl).toBeUndefined();
+    expect(localConfig.statement_timeout).toBe(8000);
+    expect(localConfig.query_timeout).toBe(8000);
+
+    const disabledSslConfig = buildPgPoolConfig(
+      'postgres://user:pass@db.example.com:5432/pchess?sslmode=disable',
+    );
+    expect(disabledSslConfig.ssl).toBeUndefined();
+
+    expect(isReadOnlyQuery('  SELECT 1')).toBe(true);
+    expect(isReadOnlyQuery('\nselect id from users')).toBe(true);
+    expect(isReadOnlyQuery('INSERT INTO sessions VALUES ($1)')).toBe(false);
+    expect(isReadOnlyQuery('UPDATE profiles SET rating = 1200')).toBe(false);
+    expect(isReadOnlyQuery('DELETE FROM sessions')).toBe(false);
+
+    const vercelConfig = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8'),
+    ) as {
+      headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    };
+
+    const globalRule = vercelConfig.headers.find((r) => r.source === '/(.*)');
+    expect(globalRule).toBeDefined();
+    const globalHeaders = Object.fromEntries(globalRule!.headers.map((h) => [h.key, h.value]));
+    expect(globalHeaders['Strict-Transport-Security']).toBe(
+      'max-age=63072000; includeSubDomains; preload',
+    );
+    expect(globalHeaders['X-Content-Type-Options']).toBe('nosniff');
+    expect(globalHeaders['X-Frame-Options']).toBe('DENY');
+    expect(globalHeaders['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(globalHeaders['Permissions-Policy']).toBe('camera=(), microphone=(), geolocation=()');
+    expect(globalHeaders['Content-Security-Policy']).toContain("default-src 'self'");
+    expect(globalHeaders['Content-Security-Policy']).toContain("'wasm-unsafe-eval'");
+    expect(globalHeaders['Content-Security-Policy']).toContain("frame-ancestors 'none'");
+
+    const engineRule = vercelConfig.headers.find((r) => r.source === '/engine/(.*)');
+    expect(engineRule).toBeDefined();
+    const engineCache = engineRule!.headers.find((h) => h.key === 'Cache-Control');
+    expect(engineCache?.value).toBe('public, max-age=86400, stale-while-revalidate=604800');
   });
 });

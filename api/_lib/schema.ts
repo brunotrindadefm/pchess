@@ -45,9 +45,13 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     puzzle_id TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('solved', 'failed')),
     updated_at BIGINT NOT NULL,
+    server_updated_at BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, puzzle_id)
   )`,
+  `ALTER TABLE seen_puzzles ADD COLUMN IF NOT EXISTS server_updated_at BIGINT NOT NULL DEFAULT 0`,
+  `UPDATE seen_puzzles SET server_updated_at = updated_at WHERE server_updated_at = 0`,
   `CREATE INDEX IF NOT EXISTS idx_seen_user_ts ON seen_puzzles(user_id, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_seen_user_server_ts ON seen_puzzles(user_id, server_updated_at)`,
   `CREATE TABLE IF NOT EXISTS mistake_queue (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     puzzle_id TEXT NOT NULL,
@@ -61,10 +65,12 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     next_review_at BIGINT NOT NULL,
     last_failed_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
+    server_updated_at BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, puzzle_id)
   )`,
+  `ALTER TABLE mistake_queue ADD COLUMN IF NOT EXISTS server_updated_at BIGINT NOT NULL DEFAULT 0`,
+  `UPDATE mistake_queue SET server_updated_at = updated_at WHERE server_updated_at = 0`,
   `CREATE INDEX IF NOT EXISTS idx_mistakes_due ON mistake_queue(user_id, mastered, next_review_at)`,
   `CREATE INDEX IF NOT EXISTS idx_mistakes_updated ON mistake_queue(user_id, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_mistakes_server_updated ON mistake_queue(user_id, server_updated_at)`,
 ];
-
-export const SCHEMA_SQL = SCHEMA_STATEMENTS.join(';\n\n') + ';\n';

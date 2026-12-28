@@ -99,12 +99,24 @@ export async function recordAuthFailure(
 
 export async function clearAuthFailures(
   db: DbClient,
-  ip: string,
   nicknameNorm: string | null,
 ): Promise<void> {
-  const keys = [ipKey(ip)];
-  if (nicknameNorm) {
-    keys.push(nickKey(nicknameNorm));
+  // Never clear the IP failure key on login/register to prevent throwaway-account rate-limit resets.
+  if (!nicknameNorm) return;
+  await db.query('DELETE FROM auth_attempts WHERE key = $1', [nickKey(nicknameNorm)]);
+}
+
+export async function pruneStaleAuthAttempts(
+  db: DbClient,
+  now: number,
+): Promise<void> {
+  try {
+    const staleWindowCutoff = now - RATE_LIMIT_WINDOW_MS * 2;
+    await db.query(
+      'DELETE FROM auth_attempts WHERE locked_until < $1 AND window_start < $2',
+      [now, staleWindowCutoff],
+    );
+  } catch {
+    // Non-fatal opportunistic cleanup.
   }
-  await db.query('DELETE FROM auth_attempts WHERE key = ANY($1::text[])', [keys]);
 }

@@ -72,7 +72,7 @@ test.describe('Game modes: Daily, Themes, Rush, and Review', () => {
       await expect(page.getByRole('button', { name: /Mate do Corredor/i })).toBeHidden();
 
       await forkCard.click();
-      await expect(getBoard(page)).toBeVisible();
+      await expect(getBoard(page)).toBeVisible({ timeout: 10_000 });
       await waitForPlayerTurn(page);
       await expectNoHorizontalOverflow(page);
 

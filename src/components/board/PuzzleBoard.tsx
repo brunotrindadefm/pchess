@@ -122,7 +122,7 @@ export function PuzzleBoard({
       const occupied = hasAnyPieceAt(fen, target);
       styles[target] = {
         ...styles[target],
-        background: occupied
+        backgroundImage: occupied
           ? `radial-gradient(circle, transparent 58%, rgba(29, 28, 26, 0.38) 62%, rgba(29, 28, 26, 0.38) 76%, transparent 80%)`
           : `radial-gradient(circle, rgba(29, 28, 26, 0.32) 20%, transparent 22%)`,
       };

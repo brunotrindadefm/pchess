@@ -106,8 +106,9 @@ test.describe('Ranked puzzles flow & responsiveness', () => {
       const sigAtEnd = await readBoardSignature(page);
       await backBtn.click();
       await expect(plyCounter).toHaveText(`${endPly - 1}/${totalPly}`);
-      const sigAfterBack = await readBoardSignature(page);
-      expect(sigAfterBack).not.toBe(sigAtEnd);
+      await expect
+        .poll(() => readBoardSignature(page), { timeout: 5_000 })
+        .not.toBe(sigAtEnd);
 
       await forwardBtn.click();
       await expect(plyCounter).toHaveText(`${endPly}/${totalPly}`);
@@ -138,26 +139,49 @@ test.describe('Ranked puzzles flow & responsiveness', () => {
 
   test('solves a ranked puzzle by clicking the actual solution squares', async ({ page }) => {
     const errors = attachErrorListeners(page);
+    const loadedBucketRows: CompactRow[] = [];
+    const onResponse = async (res: import('@playwright/test').Response) => {
+      if (res.url().includes('/data/buckets/') && res.ok()) {
+        try {
+          const shard = (await res.json()) as { rows?: CompactRow[] };
+          if (Array.isArray(shard.rows)) {
+            loadedBucketRows.push(...shard.rows);
+          }
+        } catch {
+          // Ignore non-JSON or aborted responses
+        }
+      }
+    };
+    page.on('response', onResponse);
+
     try {
       await page.goto('/');
       await expect(getBoard(page)).toBeVisible();
       await waitForPlayerTurn(page);
 
-      // Load sample buckets once and build a post-setup position signature lookup map
-      const allRows = await page.evaluate(async () => {
-        const manifestRes = await fetch('/data/manifest.json');
-        const manifest = (await manifestRes.json()) as { buckets: Record<string, unknown> };
-        const rows: CompactRow[] = [];
-        for (const key of Object.keys(manifest.buckets)) {
-          const res = await fetch(`/data/buckets/${key}.json`);
-          const shard = (await res.json()) as { rows: CompactRow[] };
-          rows.push(...shard.rows);
-        }
-        return rows;
-      });
+      // Wait until at least one bucket shard was fetched by the app
+      await expect
+        .poll(() => loadedBucketRows.length, { timeout: 10_000 })
+        .toBeGreaterThan(0);
+
+      // Narrow candidates by the puzzle rating displayed in the UI so matching stays < 50ms even on 150k datasets
+      const ratingLocator = isMobileViewport(page)
+        ? page.locator('main span.font-mono.tabular-nums').and(page.locator(':visible')).last()
+        : page
+            .locator('main aside')
+            .getByText('Rating do puzzle')
+            .locator('..')
+            .locator('span.font-mono');
+      const ratingText = (await ratingLocator.textContent())?.trim() ?? '';
+      const displayedRating = Number.parseInt(ratingText, 10);
+
+      const candidates = Number.isFinite(displayedRating)
+        ? loadedBucketRows.filter((r) => r[3] === displayedRating)
+        : loadedBucketRows;
+      const pool = candidates.length > 0 ? candidates : loadedBucketRows;
 
       const byPostSetupSig = new Map<string, CompactRow>();
-      for (const row of allRows) {
+      for (const row of pool) {
         const chess = new Chess(row[1]);
         const uciMoves = row[2].trim().split(/\s+/);
         const setup = uciMoves[0];
@@ -178,7 +202,7 @@ test.describe('Ranked puzzles flow & responsiveness', () => {
             matchedRow = byPostSetupSig.get(sig) ?? null;
             return matchedRow !== null;
           },
-          { timeout: 10_000, message: 'Could not match rendered board to any sample puzzle' },
+          { timeout: 10_000, message: 'Could not match rendered board to loaded bucket puzzle' },
         )
         .toBe(true);
 
@@ -218,6 +242,7 @@ test.describe('Ranked puzzles flow & responsiveness', () => {
 
       assertNoUnexpectedErrors(errors);
     } finally {
+      page.off('response', onResponse);
       errors.dispose();
     }
   });

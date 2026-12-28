@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyServerSyncSnapshot,
   canUseKeepalive,
   chunkSyncDeltas,
+  createSyncScheduler,
   exportGuestMigrationBundle,
   getActiveProfileId,
   getDeltasSince,
@@ -19,7 +20,7 @@ import {
   SYNC_MAX_ITEMS_PER_PUSH,
   upsertMistake,
 } from '@/storage';
-import type { MistakeEntry, SyncPullResponse } from '@/types';
+import type { MistakeEntry, PlayerProfile, SyncPullResponse, SyncPushPayload } from '@/types';
 
 const SAMPLE_MISTAKE: MistakeEntry = {
   puzzleId: 'sp002',
@@ -231,5 +232,127 @@ describe('profile-store & delta sync', () => {
     expect(canUseKeepalive('{"ok":true}')).toBe(true);
     expect(canUseKeepalive('a'.repeat(KEEPALIVE_MAX_BYTES - 1))).toBe(true);
     expect(canUseKeepalive('a'.repeat(KEEPALIVE_MAX_BYTES))).toBe(false);
+  });
+
+  it('accumulates remote seen and mistakes across multi-batch flushNow() responses without dropping batch 0 deltas', async () => {
+    const guest = await getOrCreateActiveProfile('2026-04-v1');
+    let activeProfile: PlayerProfile = await saveProfile(
+      {
+        ...guest,
+        id: 'auth-user-multi',
+        nickname: 'MultiBatch',
+        isGuest: false,
+        lastSyncedAt: 1000,
+        updatedAt: 2000,
+      },
+      false,
+    );
+
+    for (let i = 0; i < 510; i += 1) {
+      await markPuzzleSeen(activeProfile.id, `offline_${i}`, 'solved', 2001 + i);
+    }
+
+    const receivedPayloads: SyncPushPayload[] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as SyncPushPayload;
+      receivedPayloads.push(payload);
+
+      const batchIdx = receivedPayloads.length - 1;
+      const responseBody: SyncPullResponse =
+        batchIdx === 0
+          ? {
+              profile: { ...activeProfile, updatedAt: 5000 },
+              seen: [
+                { puzzleId: 'remote_only_b0', status: 'solved', updatedAt: 4000 },
+                { puzzleId: 'remote_shared', status: 'failed', updatedAt: 4100 },
+              ],
+              mistakes: [
+                {
+                  ...SAMPLE_MISTAKE,
+                  cachedRow: undefined,
+                  puzzleId: 'remote_mistake_b0',
+                  failCount: 1,
+                  updatedAt: 4200,
+                },
+                {
+                  ...SAMPLE_MISTAKE,
+                  cachedRow: undefined,
+                  puzzleId: 'remote_mistake_shared',
+                  failCount: 1,
+                  updatedAt: 4300,
+                },
+              ],
+              serverTime: 5000,
+            }
+          : {
+              profile: { ...activeProfile, updatedAt: 6000 },
+              seen: [
+                { puzzleId: 'remote_shared', status: 'solved', updatedAt: 5500 },
+                { puzzleId: 'remote_only_b1', status: 'solved', updatedAt: 5600 },
+              ],
+              mistakes: [
+                {
+                  ...SAMPLE_MISTAKE,
+                  cachedRow: undefined,
+                  puzzleId: 'remote_mistake_shared',
+                  failCount: 3,
+                  updatedAt: 5700,
+                },
+              ],
+              serverTime: 6000,
+            };
+
+      return new Response(JSON.stringify(responseBody), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const syncedProfiles: PlayerProfile[] = [];
+      const scheduler = createSyncScheduler({
+        getProfile: () => activeProfile,
+        onProfileSynced: (synced) => {
+          activeProfile = synced;
+          syncedProfiles.push(synced);
+        },
+      });
+
+      await scheduler.flushNow();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(receivedPayloads[0].since).toBe(1000);
+      expect(receivedPayloads[0].seen).toHaveLength(500);
+      expect(receivedPayloads[1].since).toBe(5000);
+      expect(receivedPayloads[1].seen).toHaveLength(10);
+
+      expect(syncedProfiles).toHaveLength(1);
+      expect(syncedProfiles[0].lastSyncedAt).toBe(6000);
+
+      const seenSet = await loadSeenSet(activeProfile.id);
+      expect(seenSet.has('remote_only_b0')).toBe(true);
+      expect(seenSet.has('remote_shared')).toBe(true);
+      expect(seenSet.has('remote_only_b1')).toBe(true);
+
+      const allDeltas = await getDeltasSince(activeProfile.id, 0);
+      const sharedSeen = allDeltas.seen.find((s) => s.puzzleId === 'remote_shared');
+      expect(sharedSeen).toEqual({
+        puzzleId: 'remote_shared',
+        status: 'solved',
+        updatedAt: 5500,
+      });
+
+      const batch0Mistake = await getMistakeRecord(activeProfile.id, 'remote_mistake_b0');
+      expect(batch0Mistake).not.toBeNull();
+      expect(batch0Mistake?.failCount).toBe(1);
+
+      const sharedMistake = await getMistakeRecord(activeProfile.id, 'remote_mistake_shared');
+      expect(sharedMistake).not.toBeNull();
+      expect(sharedMistake?.failCount).toBe(3);
+      expect(sharedMistake?.updatedAt).toBe(5700);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -242,6 +242,17 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
 
       let latestResponse: SyncPullResponse | null = null;
       let activeProfileSnapshot: PlayerProfile = profile;
+      const mergedSeenById = new Map<string, SeenDelta>();
+      const mergedMistakesById = new Map<string, MistakeEntry>();
+
+      const recordResponseDeltas = (response: SyncPullResponse) => {
+        for (const item of response.seen) {
+          mergedSeenById.set(item.puzzleId, item);
+        }
+        for (const item of response.mistakes) {
+          mergedMistakesById.set(item.puzzleId, item);
+        }
+      };
 
       if (batches.length === 0) {
         // Push profile metadata updates (rating, cursors, preferences) cleanly.
@@ -255,6 +266,7 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
           },
           flushOpts,
         );
+        recordResponseDeltas(latestResponse);
       } else {
         for (const batch of batches) {
           latestResponse = await syncPush(
@@ -267,6 +279,7 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
             },
             flushOpts,
           );
+          recordResponseDeltas(latestResponse);
           activeProfileSnapshot = {
             ...latestResponse.profile,
             isGuest: false,
@@ -286,7 +299,12 @@ export function createSyncScheduler(options: SyncSchedulerOptions): SyncSchedule
           // advance the next flush cycle instead.
           dirtyDuringFlush = true;
         } else {
-          const synced = await applyServerSyncSnapshot(latestResponse);
+          const synced = await applyServerSyncSnapshot({
+            profile: latestResponse.profile,
+            seen: Array.from(mergedSeenById.values()),
+            mistakes: Array.from(mergedMistakesById.values()),
+            serverTime: latestResponse.serverTime,
+          });
           options.onProfileSynced?.(synced);
         }
       }
